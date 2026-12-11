@@ -1,0 +1,112 @@
+# SWAT PC Bliss block list
+# Every Bliss PC downloads this file once a day. Edit it, save, and all clients pick it up by tomorrow.
+# Lines starting with # are notes. Sections:
+#   [scam-tools]  remote-access programs scammers use      program.exe | Friendly name
+#   [junk-apps]   junk browsers / adware program files     program.exe | Friendly name
+#   [folders]     folder names removed from each user's AppData (Local + Roaming)
+#   [program-files] folder names removed from Program Files (only exact, distinctive names)
+#   [installed]   names as they appear in Apps > Installed apps; Bliss removes the app's folder
+#   [shortcuts]   desktop / Start menu shortcut names to delete (* = anything)
+# Sources: Malwarebytes / ThreatDown PUP detections (malwarebytes.com/blog/detections, threatdown.com/threat-detections),
+#          tech-support-scam reports (Bitdefender, Push Security, urlscan.io), SWAT PC bench finds.
+# Last reviewed: 2026-12-10
+
+[scam-tools]
+AnyDesk.exe | AnyDesk
+UltraViewer_Desktop.exe | UltraViewer
+UltraViewer_Service.exe | UltraViewer service
+TeamViewer.exe | TeamViewer
+TeamViewer_Service.exe | TeamViewer service
+TeamViewerQS.exe | TeamViewer QuickSupport
+TeamViewer_Desktop.exe | TeamViewer desktop
+rustdesk.exe | RustDesk
+Supremo.exe | Supremo
+SupremoService.exe | Supremo service
+AA_v3.exe | Ammyy Admin
+AnyViewer.exe | AnyViewer
+ScreenConnect.WindowsClient.exe | ScreenConnect
+ScreenConnect.ClientService.exe | ScreenConnect service
+HopToDesk.exe | HopToDesk
+AeroAdmin.exe | AeroAdmin
+rutserv.exe | Remote Utilities
+rfusclient.exe | Remote Utilities
+dwagent.exe | DWService
+ToDesk.exe | ToDesk
+AweSun.exe | AweSun
+IperiusRemote.exe | Iperius Remote
+client32.exe | NetSupport Manager
+
+[junk-apps]
+OneLaunch.exe | OneLaunch
+OneLaunchTray.exe | OneLaunch tray
+OneBrowser.exe | OneBrowser
+wavebrowser.exe | Wave Browser
+SWUpdater.exe | Wave Browser updater
+OneStart.exe | OneStart
+Shift.exe | Shift Browser
+
+[folders]
+OneLaunch
+WaveBrowser
+Wavesor
+Wavesor Software
+OneStart.ai
+OneStart
+OneBrowser
+Shift
+Blaze Browser
+BlazeMedia
+Blazer Browser
+EPISoftware
+
+[program-files]
+Wavesor Software
+OneBrowser
+OneLaunch
+OneStart.ai
+
+[installed]
+Wave Browser*
+WaveBrowser*
+OneLaunch*
+OneStart*
+OneBrowser*
+Shift Browser*
+Blaze Browser*
+Blazer Browser*
+Web Companion*
+Restoro*
+Reimage*
+Outbyte*
+PC Accelerate*
+Segurazo*
+SAntivirus*
+DriverFix*
+Driver Support*
+Driver Booster*
+PC App Store*
+EpiBrowser*
+AdaptBrowser*
+Adapt Browser*
+PulseBrowser*
+Pulse Browser*
+Universal Browser*
+BitCleaner*
+PC HelpSoft*
+PCHelpSoft*
+ConvertMate*
+Calendaromatic*
+
+[shortcuts]
+OneLaunch*
+Wave Browser*
+WaveBrowser*
+OneStart*
+OneBrowser*
+Shift Browser*
+Shift
+Blaze Browser*
+Blazer*
+EpiBrowser*
+Adapt Browser*
+Pulse Browser*
