@@ -10,6 +10,8 @@
 # Sources: Malwarebytes / ThreatDown PUP detections (malwarebytes.com/blog/detections, threatdown.com/threat-detections),
 #          tech-support-scam reports (Bitdefender, Push Security, urlscan.io), SWAT PC bench finds.
 # Last reviewed: 2026-12-10
+# Bump the version on every change (date, plus .2 .3 for more than one change in a day).
+Version: 2026.12.10
 
 [scam-tools]
 AnyDesk.exe | AnyDesk
