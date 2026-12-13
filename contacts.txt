@@ -1,0 +1,51 @@
+# SWAT PC Bliss - Real support numbers
+# Every Bliss PC downloads this daily and shows it on the client's dashboard ("Real support numbers").
+# Every number here comes from the company's OWN website (never a search result or ad).
+# Format:  Company | Phone (or a short note if there is no phone) | Official website | Short tip
+# Sections become the categories clients see. Keep tips short.
+# Bump the version on every change (date, plus .2 .3 for more than one change in a day).
+Version: 2026.12.12
+Verified: 2026-12-12
+
+[Computers & Windows]
+Microsoft (Windows, Office, Outlook.com) | No call-in line for home users | https://support.microsoft.com/contactus | Start online to chat or have Microsoft call you. Real Microsoft messages never show a phone number.
+Apple (Mac, iPhone, iPad, Apple ID) | 1-800-275-2273 | https://support.apple.com/contact | Locked out of an Apple ID? Use iforgot.apple.com.
+Dell | 1-800-624-9896 | https://www.dell.com/support | Tech support, 24/7. Have your Service Tag ready (sticker on the computer).
+HP (computers & printers) | No public phone number | https://support.hp.com/us-en/contact-hp | Open a case on HP's site and HP gives you the right number. Any "HP support number" from a search is likely a scam.
+Lenovo | 1-855-253-6686 | https://pcsupport.lenovo.com/us/en/contact-us | Choose technical support in the phone menu.
+Acer | 1-866-706-2237 | https://www.acer.com/us-en/support/contact-acer | 24/7. Have your serial number (SNID) ready.
+ASUS | 1-888-678-3688 | https://www.asus.com/us/support/callus/ | Mon-Fri 6 AM-9 PM, Sat-Sun 6 AM-5 PM Pacific.
+
+[Printers]
+HP printers | No public phone number | https://support.hp.com/us-en/contact-hp | Open a case on HP's site first - HP then shows you the number.
+Canon | 1-800-652-2666 | https://www.usa.canon.com/contact-us/support | 1-800-OK-CANON, Mon-Fri. Some printers must be registered with Canon first.
+Epson | Number depends on your printer | https://epson.com/support | Find your printer model, then open its Contact Us tab for the right number.
+Brother | 1-877-276-8437 | https://www.brother-usa.com/support | 1-877-BROTHER.
+
+[Email & accounts]
+Gmail / Google account | No phone support | https://support.google.com/mail | Google never calls about your account and never charges to recover it. Recover at accounts.google.com/signin/recovery.
+Yahoo Mail | No free phone support | https://help.yahoo.com | Reset your password free at login.yahoo.com/forgot. Yahoo's only phone help is a paid plan you buy on yahoo.com.
+AOL Mail | 1-800-358-4860 | https://help.aol.com | Number shown on help.aol.com. Reset your password free at login.aol.com/forgot. Some AOL live-help plans cost money.
+Outlook.com / Hotmail | No call-in line | https://account.live.com/acsr | Locked out? Use Microsoft's free account recovery form.
+Apple ID / iCloud | 1-800-275-2273 | https://iforgot.apple.com | Apple Support. Reset your Apple ID password at iforgot.apple.com.
+
+[Cell phone carriers]
+Verizon | 1-800-922-0204 | https://www.verizon.com/support/contact-us/ | Or dial *611 from your Verizon phone.
+AT&T Wireless | 1-800-331-0500 | https://www.att.com/support/ | Or dial 611 from your AT&T phone. 24/7.
+T-Mobile | 1-800-937-8997 | https://www.t-mobile.com/contact | Or dial 611 from your T-Mobile phone.
+
+[Internet providers]
+Spectrum | Use the number on your Spectrum bill | https://www.spectrum.net/support | Spectrum doesn't post one number for everyone - trust your bill or your account page.
+Xfinity / Comcast | 1-800-934-6489 | https://www.xfinity.com/support/contact-us | 1-800-XFINITY.
+AT&T Internet | Use the number on your AT&T bill | https://www.att.com/support/ | Sign in for internet help and outage checks.
+Verizon 5G Home | 1-800-837-4966 | https://www.verizon.com/support/contact-us/ |
+Starlink | Help through the Starlink app | https://support.starlink.com | Open a support ticket in the app. Starlink only calls you from inside your account.
+
+[Shopping & payments]
+Amazon | Have Amazon call you | https://www.amazon.com/gp/help/customer/contact-us | Sign in, pick your order or issue, choose "Call me". Amazon calls you right away.
+PayPal | Number shown after you sign in | https://www.paypal.com/us/smarthelp/contact-us | Click Contact at the bottom of PayPal's site, then Call us.
+Banks & credit cards | The number on the back of your card | | Never call a number from a pop-up, text, email or search ad.
+
+[Antivirus]
+Norton | Start on Norton's site | https://support.norton.com | Norton support is free for subscribers. "Norton renewal" emails with a phone number are a common scam.
+McAfee | 1-866-622-3911 | https://www.mcafee.com | Number from McAfee's own site. "McAfee renewal" emails with a phone number are a common scam.
