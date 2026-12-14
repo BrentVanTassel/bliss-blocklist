@@ -1,0 +1,216 @@
+# SWAT PC Bliss - Common issues & easy fixes
+# Edit this file on GitHub to add or change fixes. Every Bliss PC picks it up within a day.
+#
+# HOW TO WRITE IT
+#   [Category name | one-line description]        starts a category
+#   ## Fix title | one-line summary                 starts a fix inside the category
+#   plain line                                      a paragraph
+#   - item                                          a bullet
+#   1. step                                         a numbered step (any number works)
+#   ! text                                          an amber "be careful" box
+#   > text                                          a green tip box
+#   **bold**  and  [link text](https://...)         work inside any line (https links only)
+# Bump the Version line when you change it (YYYY.MM.DD, add .2 for a second change that day).
+
+Version: 2026.12.14
+
+[Start here | Try these first, they fix most problems]
+
+## Restart your computer the right way | The #1 fix for most problems
+"Shut down" doesn't fully reset Windows, but **Restart** does. A real restart clears out stuck programs, finishes updates and fixes most odd behavior.
+1. Save anything you're working on.
+2. Click the **Start** button, then the **Power** icon.
+3. Choose **Restart** (not Shut down).
+4. Wait for it to come all the way back, then try again.
+> If the computer is frozen and won't respond at all, hold the power button for about 10 seconds until it turns off, wait a moment, then press it again.
+
+## Check the date and time | A wrong clock breaks websites and sign-ins
+If your computer's date or time is wrong, many websites show "Your connection isn't private" and some apps won't sign in.
+1. Look at the clock in the bottom-right corner. Is the date and time correct?
+2. If not, right-click the clock and choose **Adjust date and time**.
+3. Turn on **Set time automatically**, then click **Sync now**.
+4. Close your browser and open it again.
+
+## Is it just you? | Check if a website or service is down for everyone
+Sometimes the problem isn't your computer at all.
+- Try a different website. If others work, the one site may be having problems.
+- Try the same thing on your phone. If it fails there too, the service is likely down.
+- Give it 15 to 30 minutes and try again.
+
+[Internet & Wi-Fi | No internet, slow internet, Wi-Fi trouble]
+
+## Internet not working | Start with the one-click fix
+1. Click the **SWAT PC icon** by the clock and choose **Internet fix**. It resets your network settings in about a minute.
+2. Still down? Restart your **modem and router**: unplug both for 30 seconds, plug them back in, and wait 3 minutes for the lights to settle.
+3. Restart your computer.
+4. Check your phone on the same Wi-Fi. If it has no internet either, the problem is your internet provider. Call them using the number on your bill.
+
+## Connected to Wi-Fi but no internet | Wi-Fi icon shows a globe or "No internet"
+1. Click the **Wi-Fi icon** by the clock and make sure **Airplane mode** is off.
+2. Make sure you're connected to **your** network, not a neighbor's or a printer's.
+3. Click your network, choose **Disconnect**, then connect again.
+4. Use **Internet fix** in the SWAT PC icon.
+5. Restart your modem and router (unplug for 30 seconds).
+
+## Internet is slow | Pages take forever to load
+- Restart your modem and router (unplug for 30 seconds).
+- Close browser tabs you aren't using. Dozens of open tabs slow everything down.
+- Move closer to the router, or check whether someone else in the house is streaming or downloading.
+- Restart your computer.
+> If it's slow on every device in the house, call your internet provider. It's usually on their end.
+
+## Wi-Fi network is missing | Your network doesn't show up in the list
+1. Make sure **Airplane mode** is off and **Wi-Fi** is turned on (click the Wi-Fi icon by the clock).
+2. Some laptops have a Wi-Fi key or switch. Look for a key with an antenna or airplane symbol.
+3. Restart your router, then your computer.
+
+[Slow, frozen or won't start | Speed problems, freezing, power trouble]
+
+## Computer is running slow | Everything takes too long
+1. Restart the computer (Start, then Power, then **Restart**).
+2. Close programs and browser tabs you aren't using.
+3. If Windows is installing updates, let them finish. Things speed up afterward.
+> Bliss cleans up junk files and checks your computer automatically every week and month. If it's still slow, give us a call. It could be an aging drive, and we'd rather catch it early.
+
+## A program is frozen | "Not responding" or nothing happens when you click
+1. Wait one minute. Sometimes it's just busy.
+2. Press **Ctrl + Shift + Esc** together to open **Task Manager**.
+3. Click the frozen program, then click **End task**.
+4. Open the program again.
+
+## Computer won't turn on | Nothing happens when you press power
+- Check that the power cord is plugged in firmly at both ends, and that the outlet or power strip is on.
+- Laptop: plug in the charger and look for a charging light. Let it charge for 15 minutes, then try again.
+- Hold the power button for 15 seconds, let go, then press it normally.
+- Desktop: if you hear fans but see nothing, check that the **monitor** is on and its cable is plugged in snugly.
+! If you smell burning or see smoke, unplug it right away and call us. Don't try to turn it on again.
+
+## Blue screen or sudden restart | The computer crashed once
+One crash now and then isn't usually serious. Restart and keep working. If it happens again, or happens every day, call us. We can see what caused it.
+
+[Printing | Printer won't print, printer offline]
+
+## Printer won't print | You click Print and nothing comes out
+1. Make sure the printer is **on**, has **paper**, and shows no error or blinking lights.
+2. Turn the printer off, wait 30 seconds, and turn it back on.
+3. Clear stuck jobs: open **Settings**, then **Bluetooth & devices**, then **Printers & scanners**. Click your printer, choose **Open print queue**, and cancel everything listed.
+4. Restart your computer and try printing again.
+5. When you print, check that the **correct printer** is selected at the top of the print window.
+
+## Printer says "Offline" | Windows can't find the printer
+- Wireless printers: make sure the printer is on the **same Wi-Fi** as your computer. If you recently changed routers or your Wi-Fi password, the printer needs to be reconnected.
+- USB printers: unplug the cable from the computer and plug it back in.
+- Restart the printer, then the router, then the computer, in that order.
+> Ink cartridges: use the manufacturer's own website or a store you trust. Never call a "printer support" number from a search result or pop-up. See the verified support numbers list.
+
+[Email, passwords & accounts | Can't sign in, missing email, passwords]
+
+## Can't sign in | Your password isn't working
+- Check that **Caps Lock** is off. Passwords care about capital letters.
+- Check you're typing the right email address.
+- Use the **Forgot password** link on the real sign-in page. Type the website address yourself instead of clicking a link from an email.
+- Forgot your Windows PIN? On the sign-in screen, click **I forgot my PIN**.
+! Nobody legitimate will ever call you to "help reset your password" or ask you to read them a code that was texted to you.
+
+## Email isn't arriving | You're waiting on a message that never shows up
+- Check your **Spam** or **Junk** folder.
+- Check that you're connected to the internet.
+- Your mailbox may be full. Delete old emails with large attachments and empty the **Deleted** folder.
+- Ask the sender to double-check your email address.
+
+## Keeping track of passwords | A safer way than sticky notes
+- Use a different password for your email than for anything else. Your email can reset every other account.
+- A password manager, like the one built into your browser, can remember them for you.
+- Turn on two-step sign-in for email and banking when offered.
+> We're happy to help set up a password manager. Just ask.
+
+[Sound, screen & camera | No sound, display problems, camera and microphone]
+
+## No sound | Videos play but you can't hear anything
+1. Click the **speaker icon** by the clock. Make sure the volume is up and not muted.
+2. Click the arrow next to the volume slider and pick the right **speakers or headphones**.
+3. If you use headphones, unplug them and plug them back in.
+4. Check the volume inside the video or website itself.
+5. Restart the computer.
+
+## Text is too small or too big | Squinting or everything looks giant
+- In a web browser, hold **Ctrl** and press **+** to make things bigger or **-** to make them smaller. **Ctrl + 0** puts it back to normal.
+- For all of Windows: open **Settings**, then **Accessibility**, then **Text size**.
+
+## Screen is sideways or the wrong size | The picture looks wrong
+1. Right-click an empty spot on the desktop and choose **Display settings**.
+2. Set **Display orientation** to **Landscape**.
+3. Set **Display resolution** to the option marked **(Recommended)**.
+
+## Camera or microphone not working | Others can't see or hear you on a call
+- Many laptops have a small **camera cover** or a camera on/off key. Make sure it's open.
+- Open **Settings**, then **Privacy & security**, then **Camera** (and **Microphone**), and make sure access is turned on.
+- In the meeting app, check the camera and microphone settings and choose the right device.
+- Close other apps that might be using the camera, then rejoin the call.
+
+[Browsers & pop-ups | Annoying pop-ups, downloads, browser problems]
+
+## Pop-up notifications from websites | Ads or "virus" alerts popping up in the corner
+Some websites trick you into clicking **Allow** on notifications, then send fake alerts.
+- **Chrome:** Settings, then Privacy and security, then Site settings, then **Notifications**. Remove any sites you don't recognize.
+- **Edge:** Settings, then Cookies and site permissions, then **Notifications**. Remove any sites you don't recognize.
+> When a website asks to "Show notifications", it's almost always safe to click **Block**.
+
+## Where did my download go? | Can't find a file you downloaded
+- In your browser, press **Ctrl + J** to see your downloads.
+- Or open **File Explorer** (the folder icon) and click **Downloads** on the left.
+
+## A website looks broken | Pages load wrong or buttons don't work
+1. Press **Ctrl + F5** to fully reload the page.
+2. Try a different browser (Edge or Chrome).
+3. Close the browser completely and open it again.
+4. Restart the computer.
+
+[Scams & safety | Fake pop-ups, scam calls, suspicious messages]
+
+## A pop-up says you have a virus and to call a number | It's a scam. Don't call.
+Real virus warnings never include a phone number. These pages are designed to scare you.
+1. **Don't call the number** and don't click anything on the page.
+2. Press **Ctrl + W** to close the tab, or **Alt + F4** to close the browser.
+3. If it won't close, press **Ctrl + Shift + Esc**, click your browser, and choose **End task**.
+4. Still stuck? Hold the power button for 10 seconds to turn the computer off, then turn it back on. If the browser offers to restore pages, say **no**.
+> Your computer is fine. The pop-up was just a web page.
+
+## Someone called saying they're Microsoft, Amazon or your bank | Hang up
+Real companies don't call you out of the blue about viruses, refunds or problems with your computer.
+- **Hang up.** Don't let them on your computer, and don't install anything they ask for.
+- Never pay anyone with **gift cards**, wire transfers or cryptocurrency.
+- If you're worried, call the company yourself using our verified numbers list or the number on your card or bill.
+
+## Suspicious email or text | "Your package is delayed", "Your account is locked"
+- Don't click links or open attachments you weren't expecting.
+- Look closely at the sender's address. Scammers use look-alike names.
+- Go to the real website yourself by typing the address, and check your account there.
+- When in doubt, delete it, or forward it to us and ask.
+
+## I think I let a scammer in | You gave someone access or information
+Act fast. Most of the damage can be prevented.
+1. **Turn off your internet**: click the Wi-Fi icon and turn Wi-Fi off, or unplug the network cable.
+2. **Call SWAT PC right away.** We'll check the computer and remove anything they left behind.
+3. If you shared bank or card information, call your bank using the number on the back of your card.
+4. From a different device, change the password for your email first, then your other important accounts.
+! Don't be embarrassed. These scammers are professionals, and it happens to careful people every day.
+
+[Updates & devices | Windows updates, keyboard, mouse, Bluetooth]
+
+## Windows update seems stuck | "Working on updates, don't turn off your computer"
+- Be patient. Big updates can take an hour or more, especially on older computers.
+- Make sure laptops are **plugged in** during updates.
+- If the screen hasn't changed in more than **2 hours**, call us before you turn it off.
+> Bliss checks your updates every day, and we're alerted if they get stuck.
+
+## Mouse or keyboard not working | Nothing happens when you move or type
+- Wireless: replace or recharge the **batteries**, and make sure the small USB receiver is plugged in.
+- Wired: unplug it and plug it into a different USB port.
+- Keyboard typing numbers instead of letters, or the number keys don't work? Press **Num Lock** once.
+- Restart the computer.
+
+## Bluetooth headphones or speaker won't connect | Paired before, not working now
+1. Turn the headphones or speaker off and on again. Make sure they're charged.
+2. Click the **Wi-Fi/speaker area** by the clock and make sure **Bluetooth** is on.
+3. Still not working? Open **Settings**, then **Bluetooth & devices**, remove the device, and pair it again.
