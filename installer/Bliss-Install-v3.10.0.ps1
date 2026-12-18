@@ -2808,6 +2808,34 @@ function Write-ProtectionPage {
     if (Test-Path $tokFile) { $tok = ((Get-Content $tokFile -Raw -ErrorAction SilentlyContinue) + '').Trim() }
     if ($tok -notmatch '^[a-f0-9]{32}$') { $tok = -join ((1..32) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) }); Set-Content -Path $tokFile -Value $tok -Encoding ASCII }
     $act = "http://127.84.80.1/bliss/$tok"
+    # billing / trial banner (3.10.0) - calm, one line, no animation
+    $billBanner = ''
+    try {
+        $bn = Read-Json $BillingNoticeFile
+        $isTrial = (Cfg 'Trial' '0') -eq '1'
+        $bLink = "$act/billing"   # through the tray, which opens the link and tells SWAT PC
+        $bPhone = Cfg 'Phone' ''
+        $bIcon = { param($c) "<svg viewBox='0 0 24 24' fill='none' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' style='stroke:var(--$c)'><path d='M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3z'/><path d='M12 8v5'/><path d='M12 16.5h.01'/></svg>" }
+        $bText = $null
+        if ($bn -and [string]$bn.Mode -eq 'billing' -and (Cfg 'Billing' '0') -eq '1' -and -not $isTrial) {
+            $bc = if ([string]$bn.Level -eq 'red') { 'r' } else { 'a' }
+            $bText = @{ C = $bc; Title = 'Payment needs attention - your protection is still on'; Sub = "The payment method on file for your $(Cfg 'CompanyName' 'SWAT PC') plan needs to be updated. It only takes a minute."; Btn = 'Update payment method'; Url = (Test-PublicLink ([string]$bn.Url)) }
+        } elseif ($isTrial) {
+            $tjB = Read-Json $TrialFile
+            $leftB = -1; try { $leftB = [int][math]::Max(0, [math]::Ceiling((([datetime]$tjB.Start).Date.AddDays((Get-CfgInt 'TrialDays' 30)) - (Get-Date)).TotalDays)) } catch { }
+            $pB = Get-CfgInt 'TrialPlan' 1; if ($pB -lt 1 -or $pB -gt 3) { $pB = 1 }
+            $pName = "$(Cfg 'PlanName' 'Bliss') $(@('Protect', 'Plus', 'Complete')[$pB - 1])"
+            $bc = if ($bn -and [string]$bn.Mode -eq 'trial-expired') { 'r' } elseif ($bn -and [string]$bn.Mode -eq 'trial-ending') { 'a' } else { 't' }
+            $tt = if ($leftB -gt 1) { "Free trial - $leftB days left" } elseif ($leftB -eq 1) { 'Free trial - 1 day left' } elseif ($leftB -eq 0) { 'Your free trial has ended - your protection is still on for now' } else { 'Free trial' }
+            $bText = @{ C = $bc; Title = $tt; Sub = "To keep your protection, sign up for $pName - monthly, no contract. Live chat and remote help are not available in the trial version."; Btn = 'Sign up'; Url = [bool](Get-SignupLink $pB) }
+        }
+        if ($bText) {
+            $btnHtml = if ($bText.Url -and $bLink) { "<a class='bbtn' href='$bLink' target='act'>$(T $bText.Btn)</a>" } else { '' }
+            $phHtml = if ($bPhone) { "<span class='bph'>$(if ($btnHtml) { 'or call' } else { 'Call' }) <b>$(T $bPhone)</b></span>" } else { '' }
+            $icC = @{ a = 'a'; r = 'r'; t = 'b' }[$bText.C]
+            $billBanner = " <div class='tile bill $($bText.C)'>$(& $bIcon $icC)<div><div class='bt'>$(T $bText.Title)</div><div class='bs'>$(T $bText.Sub)</div></div><div class='bact'>$btnHtml$phHtml</div></div>"
+        }
+    } catch { $billBanner = '' }
     $avTile = $avTile.Substring(0, $avTile.Length - 6) + "<a class='tbtn' href='$act/scan' target='act'>Scan now</a><a class='hist' href='Threat History.html'>Threat history &#8250;</a></div>"
     $ico = @{
         chat   = '<path d="M4 5h16v11H9l-5 4z"/>'
@@ -3011,6 +3039,11 @@ details[open] .chev{transform:rotate(90deg)}
 .cta{display:block;text-align:center;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;text-decoration:none;font-weight:650;padding:12px;border-radius:14px}
 .mx{position:absolute;top:12px;right:16px;color:var(--mut);font-size:24px;text-decoration:none}
 .hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
+.bill{grid-column:span 12;display:flex;align-items:center;gap:16px;padding:14px 20px;border-left:4px solid var(--a)}.bill.r{border-left-color:var(--r)}.bill.t{border-left-color:var(--b)}
+.bill svg{width:26px;height:26px;flex:none}.bill .bt{font-size:15px;font-weight:650}.bill .bs{font-size:12.5px;color:var(--mut);margin-top:2px}
+.bill .bact{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}.bill .bph{font-size:12.5px;color:var(--mut)}.bill .bph b{color:var(--ink)}
+.bbtn{background:#3b82f6;color:#fff;font-size:12.5px;font-weight:650;padding:8px 14px;border-radius:9px;text-decoration:none;white-space:nowrap}.bbtn:hover{background:#2563eb}
+@media (max-width:760px){.bill{flex-wrap:wrap}.bill .bact{margin-left:0}}
 $ContactsCss
 @media (max-width:1150px){.s3,.stack{grid-column:span 6}.s4,.s5,.s6,.s7,.drops{grid-column:span 12}.stats{grid-template-columns:repeat(3,1fr)}}
 @media (max-width:640px){.s3,.stack{grid-column:span 12}.stats{grid-template-columns:repeat(2,1fr)}.top{flex-wrap:wrap}}
@@ -3023,6 +3056,7 @@ $ContactsCss
 </div>
 
 <div class="grid">
+$billBanner
  <div class="tile s5 hero">
   <div class="ring $hClass"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--$hClass)"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3z"/>$(if ($hClass -eq 'g') { '<path d="M8.5 12l2.5 2.5 4.5-5"/>' } else { '<path d="M12 8v5"/><path d="M12 16.5h.01"/>' })</svg></div>
   <div><h1>$hTitle</h1><p>$hSub</p><div class="meta">$(T $env:COMPUTERNAME) &middot; maintained by $(T $co)</div></div>
@@ -3178,6 +3212,15 @@ function Update-BillingState {
 
     if ($notice) {
         $notice.Id = "$($notice.Mode)|$($notice.EndDate)"
+        # Attention color for the tray shield + dashboard (simple rule, see Get-BillingAttention in the tray):
+        #   billing: yellow for the first IntervalDays after the tag first appeared, then red
+        #   trial:   yellow in the final days (trial-ending), red once it has ended (trial-expired)
+        $since = (Get-Date).ToString('s')
+        if ($old -and [string]$old.Mode -eq [string]$notice.Mode -and $old.Since) { $since = [string]$old.Since }
+        $notice.Since = $since
+        $notice.Level = 'yellow'
+        if ($notice.Mode -eq 'trial-expired') { $notice.Level = 'red' }
+        elseif ($notice.Mode -eq 'billing') { try { if (((Get-Date) - [datetime]$since).TotalDays -ge $notice.IntervalDays) { $notice.Level = 'red' } } catch { } }
         try { ([pscustomobject]$notice) | ConvertTo-Json | Set-Content $BillingNoticeFile -Encoding UTF8 } catch { }
     } else {
         Remove-Item $BillingNoticeFile -Force -ErrorAction SilentlyContinue
@@ -3839,7 +3882,8 @@ function Invoke-Key([string]$k) {
     $tier = Get-Tier
     switch -Wildcard ($k) {
         'close'  { $script:panel.Hide() }
-        'hero'   { $script:panel.Hide(); Open-Dashboard }
+        'hero'   { $script:panel.Hide(); if ((Get-BillingAttention) -gt 0) { Show-BillingNow } else { Open-Dashboard } }
+        'billing' { $script:panel.Hide(); Open-BillingLink (Get-BillingNotice) 'dashboard' }
         'scan'   { Start-UserScan }
         'dash'   { $script:panel.Hide(); Open-Dashboard }
         's_av'   {
@@ -4117,6 +4161,16 @@ function Update-Panel {
         elseif ($s.Health -eq 'Amber' -and $st.State -eq 0) { $script:cardSub.Text = "$($st.Text) A few items need attention." }
     } else {
         foreach ($k in @($script:checks.Keys)) { if ($k -ne 'av') { Set-Check $script:checks[$k] -1 'Waiting' } }
+    }
+
+    # payment / trial attention (3.10.0): protection is still on, so only the wording + color change
+    $att = 0; try { $att = Get-BillingAttention } catch { }
+    if ($att -gt 0 -and $st.State -eq 0) {
+        $bn = Get-BillingNotice
+        $script:cardTitle.Text = 'Needs attention'
+        $script:cardTitle.ForeColor = $(if ($att -ge 2) { $script:Red } else { $script:Amber })
+        $script:cardIcon.Image = $script:shieldImg[$att]
+        $script:cardSub.Text = if ([string]$bn.Mode -eq 'billing') { 'Payment needs attention - your protection is still on. Click here to update.' } elseif ([string]$bn.Mode -eq 'trial-expired') { 'Your free trial has ended - your protection is still on for now. Click here to sign up.' } else { 'Your free trial ends soon - your protection is still on. Click here to sign up.' }
     }
 
     # help tiles + their details
@@ -4723,6 +4777,10 @@ $script:tray.Visible = $true
 $script:tray.add_MouseUp({
     if ($script:panel.Visible) { $script:panel.Hide(); return }
     if ($script:hiddenAt -and ((Get-Date) - $script:hiddenAt).TotalMilliseconds -lt 400) { return }
+    # payment / trial needs attention: first click shows the payment card; click again (card open) = the panel
+    if ($_.Button -eq [System.Windows.Forms.MouseButtons]::Left -and -not ($script:billCard -and -not $script:billCard.IsDisposed)) {
+        try { if ((Get-BillingAttention) -gt 0) { Show-BillingNow; return } } catch { }
+    }
     Show-Panel
 })
 $script:tray.add_BalloonTipClicked({ Show-Panel })
@@ -4731,8 +4789,11 @@ $script:lastState = -1
 function Refresh-Tray([bool]$notify) {
     $st = Get-State
     $script:stateCache = $st
-    $script:tray.Icon = $script:icons[$st.State]
-    if ($st.State -eq 0) { $script:tray.Text = Trunc "Protected by $(Brand)" }
+    $att = 0; try { $att = Get-BillingAttention } catch { }
+    $script:attention = $att
+    $script:tray.Icon = $script:icons[[math]::Max($st.State, $att)]
+    if ($st.State -eq 0 -and $att -gt 0) { $script:tray.Text = Trunc "$(Brand): needs attention - click here" }
+    elseif ($st.State -eq 0) { $script:tray.Text = Trunc "Protected by $(Brand)" }
     else { $script:tray.Text = Trunc "$(Brand): protected, we're on it" }
     if ($notify -and $st.State -eq 2 -and $script:lastState -ne 2) {
         Show-Toast "Your antivirus protection is turned off. Please contact $(Company) at $(Phone)." 'warn' 15 { Show-Panel }
@@ -4963,15 +5024,7 @@ function Show-BillingCard($n) {
         else { $b.BackColor = Hex '#1F2939'; $b.ForeColor = $script:Ink; $b.FlatAppearance.BorderColor = Hex '#2C374A'; $b.FlatAppearance.BorderSize = 1 }
         $b.Region = New-Object System.Drawing.Region((Get-RoundPath $bw 34 9))
         if ($i -eq 0 -and $hasUrl) {
-            $b.add_Click({
-                $nn = $script:billNotice
-                Close-BillingCard
-                Open-Target ([string]$nn.Url)
-                $what = if ([string]$nn.Mode -eq 'billing') { 'opened the update-payment link' } else { "opened the sign-up link ($([string]$nn.Plan))" }
-                Write-BillingEvent 2721 "Client $what from the $([string]$nn.Mode) notice"
-                [void](Send-Ntfy "Bliss billing: $(Who) ($env:COMPUTERNAME)" "Client $what.`nNotice: $([string]$nn.Mode)`nComputer: $env:COMPUTERNAME" 2 @('credit_card'))
-                Show-Toast "Thank you! Your browser is opening. Questions? Call $(Company) at $(Phone)." 'good' 8
-            })
+            $b.add_Click({ $nn = $script:billNotice; Close-BillingCard; Open-BillingLink $nn 'notice' })
         } else {
             $b.add_Click({ Write-BillingEvent 2723 "Chose '$($this.Text)' on the $([string]$script:billNotice.Mode) notice"; Close-BillingCard })
         }
@@ -4998,6 +5051,49 @@ function Show-BillingCard($n) {
     $script:billCard = $f
     $f.Show()
     $tm.Start()
+}
+
+function Open-BillingLink($nn, [string]$from) {
+    if (-not $nn -or -not (Test-PublicLink ([string]$nn.Url))) {
+        [void](Show-Dialog "Call $(Company)" "Please call $(Company) at $(Phone) and we'll be glad to help.")
+        return
+    }
+    Open-Target ([string]$nn.Url)
+    $what = if ([string]$nn.Mode -eq 'billing') { 'opened the update-payment link' } else { "opened the sign-up link ($([string]$nn.Plan))" }
+    Write-BillingEvent 2721 "Client $what from the $from ($([string]$nn.Mode))"
+    [void](Send-Ntfy "Bliss billing: $(Who) ($env:COMPUTERNAME)" "Client $what from the $from.`nNotice: $([string]$nn.Mode)`nComputer: $env:COMPUTERNAME" 2 @('credit_card'))
+    Show-Toast "Thank you! Your browser is opening. Questions? Call $(Company) at $(Phone)." 'good' 8
+}
+
+# Attention color while a payment / trial notice is active: 0 = none, 1 = yellow, 2 = red.
+#   billing: yellow for the first IntervalDays (default 7) after BLISS-BILLING first appeared, then red
+#   trial:   yellow in the final days before it ends, red once it has ended
+function Get-BillingAttention {
+    $n = Get-BillingNotice
+    if (-not $n) { return 0 }
+    switch ([string]$n.Mode) {
+        'trial-expired' { return 2 }
+        'trial-ending'  { return 1 }
+        'billing' {
+            $every = 7; [void][int]::TryParse([string]$n.IntervalDays, [ref]$every)
+            $since = [datetime]::MinValue
+            if ([datetime]::TryParse([string]$n.Since, [ref]$since) -and ((Get-Date) - $since).TotalDays -ge [math]::Max(1, $every)) { return 2 }
+            if ([string]$n.Level -eq 'red') { return 2 }
+            return 1
+        }
+    }
+    0
+}
+
+# The client asked for it (clicked the shield / "Needs attention"): show the card now.
+# User-initiated, so it does NOT count against the once-every-few-days limit and sends no "shown" alert.
+function Show-BillingNow {
+    if ($script:billCard -and -not $script:billCard.IsDisposed) { try { $script:billCard.Activate() } catch { }; return }
+    $n = Get-BillingNotice
+    if (-not $n) { return }
+    $script:billBusy = $true
+    $script:billNotice = $n
+    try { Show-BillingCard $n; Write-BillingEvent 2724 "Client opened the $([string]$n.Mode) notice from the tray" } catch { Close-BillingCard }
 }
 
 function Check-BillingNotice {
@@ -5095,7 +5191,7 @@ function Poll-Web {
                     $site = Get-HttpHost $buf $len
                     # dashboard buttons: GET /bliss/<token>/<action> on 127.84.80.1
                     $req = if ($len -gt 0) { [Text.Encoding]::ASCII.GetString($buf, 0, $len) } else { '' }
-                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist) ') {
+                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing) ') {
                         $tk = ''; try { $tk = (Get-Content (Join-Path $env:ProgramData 'SWATPC\ui-token.txt') -Raw -ErrorAction Stop).Trim() } catch { }
                         if ($tk -and $Matches[1] -eq $tk -and -not $script:actQueue.Contains($Matches[2])) { $script:actQueue.Add($Matches[2]) }
                         $body = [Text.Encoding]::UTF8.GetBytes('<!DOCTYPE html><html><body></body></html>')
