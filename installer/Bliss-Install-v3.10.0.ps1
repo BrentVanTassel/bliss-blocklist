@@ -103,14 +103,14 @@ $HelpUrl      = "https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklis
 # The Level loader can also supply these (its own copies win when they are filled in).
 $PayLinkProtect   = "PASTE_PROTECT_PAYMENT_LINK_HERE"     # Stripe Payment Link, Bliss Protect
 $PayLinkPlus      = "PASTE_PLUS_PAYMENT_LINK_HERE"        # Stripe Payment Link, Bliss Plus
-$PayLinkComplete  = "PASTE_COMPLETE_PAYMENT_LINK_HERE"    # Stripe Payment Link, Bliss Complete
+# (no Complete link: Bliss Complete is sold in person only - clients see the phone number instead)
 $BillingPortalUrl = "PASTE_CUSTOMER_PORTAL_LINK_HERE"     # Stripe Customer Portal login link (https://billing.stripe.com/p/login/...)
 # "Needs Billing" notice: 1 = ask the client to update their payment method. Set by the Level tag BLISS-BILLING.
 $Billing          = 0
 $BillingNoticeDays = 7               # show the notice at most once every this many days
 # Walk-in trial (installed WITHOUT Level - use Bliss-Install-Trial.cmd). Installing through the Level loader ends the trial.
 $Trial            = $false
-$TrialPlan        = 1                # plan offered at the end: 1 = Protect, 2 = Plus, 3 = Complete (the trial itself runs Protect features)
+$TrialPlan        = 1                # plan offered at the end: 1 = Protect, 2 = Plus, 3 = Complete (Complete: phone only, no link; the trial itself runs Protect features)
 $TrialDays        = 30
 $TrialNoticeDays  = 5                # start the sign-up notice this many days before the end
 $TrialNoticeEveryDays = 3            # trial notice at most once every this many days
@@ -154,7 +154,7 @@ if ($env:BLISS_LOADER -eq '1') {
     if ($env:BLISS_FAMILY -eq '1') { $DnsFilter = 'family' }
 }
 # Stripe links: the loader's copy wins when filled in; otherwise keep the links this PC already has
-$LinkEnv = [ordered]@{ PayLinkProtect = 'BLISS_PAYLINK_PROTECT'; PayLinkPlus = 'BLISS_PAYLINK_PLUS'; PayLinkComplete = 'BLISS_PAYLINK_COMPLETE'; BillingPortalUrl = 'BLISS_PORTALURL' }
+$LinkEnv = [ordered]@{ PayLinkProtect = 'BLISS_PAYLINK_PROTECT'; PayLinkPlus = 'BLISS_PAYLINK_PLUS'; BillingPortalUrl = 'BLISS_PORTALURL' }
 function Test-PublicLink([string]$u) { [bool]($u -match '^https://[^\s"<>]+$' -and $u -notmatch 'PASTE_') }
 foreach ($k in $LinkEnv.Keys) {
     $ev = [Environment]::GetEnvironmentVariable($LinkEnv[$k])
@@ -2091,10 +2091,17 @@ function New-BlissReport([string]$ym) {
 "@
     $file = Join-Path $Data "reports\Bliss-Report-$ym.html"
     Set-Content -Path $file -Value $html -Encoding UTF8
+    # courtesy remote sessions (technician-started, client accepted, on a Protect / Plus / trial PC)
+    $courtesy = @(Get-Content $CourtesyLogFile -ErrorAction SilentlyContinue | Where-Object { $_ -like "$ym*" }).Count
+    if ($courtesy -and $ym -ne (Get-Date -Format 'yyyy-MM')) {
+        Log-Event 2732 Information "$courtesy courtesy remote session(s) on $env:COMPUTERNAME ($tierName) in $monthName."
+        Send-Push "Bliss monthly: $(Get-WhoLabel)" "$courtesy courtesy remote session(s) in $monthName on $tierName. Worth offering $plan Complete in person." 'low' 'bar_chart'
+    }
     [pscustomobject]@{
         Computer = $env:COMPUTERNAME; Month = $ym; Tier = $tierName; Health = $health; Threats = $threats.Count
         UnsafeStopped = $blockedGroups.Count; JunkRemoved = $junk.Count; MBCleaned = $mb; Updates = $updates.Count
         RestorePoints = [int]$st.RestorePoints; Sfc = $st.Sfc; DriveHealth = $st.DriveHealth
+        CourtesyRemoteSessions = $courtesy
     } | ConvertTo-Json | Set-Content (Join-Path $Data "reports\Bliss-Report-$ym.json") -Encoding UTF8
 
     if ($ShowReport) { Copy-Item $file (Join-Path $env:PUBLIC "Desktop\Bliss Report $ym.html") -Force }
@@ -2850,7 +2857,7 @@ function Write-ProtectionPage {
     }
     $hb = ''
     if (Cfg 'ChatUrl') { $hb += if ($tier -ge 2) { HBtn 'chat' "$act/chat" 'Chat' 'Live chat' 'b' 'act' 'Chat with a technician during business hours' } else { HBtn 'chat' '#up2' 'Chat' "With $($short[1])" 'v' } }
-    $hb += if ($tier -ge 3) { HBtn 'remote' "$act/remote" 'Remote help' 'We connect' 'b' 'act' 'A technician connects to your screen and fixes it while you watch' } else { HBtn 'remote' '#up3' 'Remote help' "With $($short[2])" 'v' }
+    $hb += if ($tier -ge 3) { HBtn 'remote' "$act/remote" 'Remote help' 'We connect' 'b' 'act' 'A technician connects to your screen and fixes it while you watch' } else { HBtn 'remote' "$act/remote" 'Remote help' 'Ask us' 'v' 'act' "Remote help is part of $plan Complete. Call $co to set up a remote session." }
     if ($phone) { $hb += HBtn 'call' "tel:$($phone -replace '[^0-9]', '')" 'Call us' (T $phone) 'b' '' "Call $(T $co)$(if ($hours) { ' &middot; ' + (T $hours) })" }
     $hb += HBtn 'nums' 'Real Support Numbers.html' 'Support numbers' 'Verified numbers' 'g' '' 'Real phone numbers for Microsoft, HP, Apple, your bank and more. Never call a number from a pop-up.'
     $hb += HBtn 'netfix' "$act/netfix" 'Internet fix' 'One-click fix' 'b' 'act' 'Internet not working? Resets your network settings in about a minute.'
@@ -2900,11 +2907,11 @@ function Write-ProtectionPage {
     function Drop([string]$state, [string]$name, [string]$value, [string]$body, [string]$extra = '') {
         "<details><summary><span class='dot $state'></span><span class='dname'>$name</span>$extra<span class='dval'>$value</span><span class='chev'>&#8250;</span></summary><div class='dbody'>$body</div></details>"
     }
-    $planDesc = @('Managed antivirus, Scam Defender, maintenance, monthly report', 'Adds web filtering and live chat', 'Adds remote help, no shop fees, bench priority')
+    $planDesc = @('Managed antivirus, Scam Defender, maintenance, monthly report', 'Adds web filtering and live chat', $(if ($tier -ge 3) { 'Adds remote help, no shop fees, bench priority' } else { "Adds remote help, no shop fees, bench priority.<div class='pnote'>Ask us about $(T $plan) Complete: $(T $phone)</div>" }))
     $planBody = ''
     for ($i = 1; $i -le 3; $i++) {
         $cls = if ($i -eq $tier) { 'plan cur' } elseif ($i -gt $tier) { 'plan up' } else { 'plan' }
-        $tag = if ($i -eq $tier) { "<span class='ptag'>Your plan</span>" } elseif ($i -gt $tier) { "<a class='upbtn' href='#up$i'>&#8593; Upgrade</a>" } else { '' }
+        $tag = if ($i -eq $tier) { "<span class='ptag'>Your plan</span>" } elseif ($i -ge 3) { '' } elseif ($i -gt $tier) { "<a class='upbtn' href='#up$i'>&#8593; Upgrade</a>" } else { '' }
         $planBody += "<div class='$cls'><div class='pn'>$(T $plan) $($short[$i - 1]) $tag</div><div class='pd'>$($planDesc[$i - 1])</div></div>"
     }
     $prices = @('7.99', '14.99', '29.99')
@@ -2914,17 +2921,17 @@ function Write-ProtectionPage {
         @('Everything in Plus', 'Remote help: we fix it on your screen', 'No diagnostic or labor fees at the shop', 'Priority on the bench'))
     $tel = ($phone -replace '[^0-9]', '')
     $modals = ''
-    for ($i = $tier + 1; $i -le 3; $i++) {
+    for ($i = $tier + 1; $i -le 2; $i++) {   # Complete is sold in person only: no online upgrade window for it
         $li = ($planPerks[$i - 1] | ForEach-Object { "<li>$_</li>" }) -join ''
         $modals += "<div class='modal' id='up$i'><a class='scrim' href='#'></a><div class='mbox'><a class='mx' href='#'>&times;</a><div class='label gr'>Upgrade</div><h2>$(T $plan) $($short[$i - 1])</h2><div class='price'>`$$($prices[$i - 1])<small> /month</small></div><ul class='perks'>$li</ul><a class='cta' href='tel:$tel'>Call $(T $phone) to upgrade</a><div class='pd' style='text-align:center;margin-top:8px'>$(T $co) switches your plan the same day. No new install.</div></div></div>"
     }
-    $upBadge = if ($tier -lt 3) { "<span class='upg'>&#8593; Upgrade</span>" } else { '' }
+    $upBadge = if ($tier -lt 2) { "<span class='upg'>&#8593; Upgrade</span>" } else { '' }
     $dPlan = BTile 'Protection level' 'g' "$(T $plan) $($short[$tier - 1])" $(if ($tier -lt 3) { 'Compare plans' } else { 'See all plans' }) $planBody $upBadge
 
     $sup  = SRow 'g' 'Phone' "$(T $phone)$(if ($hours) { ' &middot; ' + (T $hours) })"
     $sup += if ($tier -ge 2) { SRow 'g' 'Live chat' 'Shield icon &rsaquo; Chat' } else { SRow 'n' 'Live chat' "With $($short[1])" }
-    $sup += if ($tier -ge 3) { SRow 'g' 'Remote help' 'Shield icon &rsaquo; Request' } else { SRow 'n' 'Remote help' "With $($short[2])" }
-    $sup += if ($tier -ge 3) { SRow 'g' 'Shop perks' 'No diagnostic or labor fees' } else { SRow 'n' 'Shop perks' "With $($short[2])" }
+    $sup += if ($tier -ge 3) { SRow 'g' 'Remote help' 'Shield icon &rsaquo; Request' } else { SRow 'n' 'Remote help' "Ask us about $(T $plan) Complete: $(T $phone)" }
+    $sup += if ($tier -ge 3) { SRow 'g' 'Shop perks' 'No diagnostic or labor fees' } else { SRow 'n' 'Shop perks' "With $(T $plan) Complete" }
     $supSummary = @('Phone'); if ($tier -ge 2) { $supSummary += 'Chat' }; if ($tier -ge 3) { $supSummary += 'Remote' }
     $dSup = BTile 'Support' 'g' ($supSummary -join ' &middot; ') 'How to reach us' $sup
 
@@ -3052,7 +3059,7 @@ $ContactsCss
 <div class="top">
  <div class="brand">$(T $co)<span>$(T $plan) MSP &middot; Maintain &middot; Support &middot; Protect</span><span class="ver">v$(T $ver)</span></div>
  <div class="pill"><span class="dot $hClass"></span><b>$hTitle</b>&nbsp;&middot; checked $(T (Ago $now))</div>
- <div class="row"><div class="badge">&#10003; $(T $plan) $($short[$tier - 1])</div>$(if ($tier -lt 3) { "<a class='upbtn big' href='#up$($tier + 1)'>&#8593; Upgrade</a>" })</div>
+ <div class="row"><div class="badge">&#10003; $(T $plan) $($short[$tier - 1])</div>$(if ($tier -lt 2) { "<a class='upbtn big' href='#up$($tier + 1)'>&#8593; Upgrade</a>" })</div>
 </div>
 
 <div class="grid">
@@ -3104,10 +3111,12 @@ $BillingNoticeFile = Join-Path $Data 'billing-notice.json'
 $BillingShownFile  = Join-Path $Data 'events\billing-notice-state.json'
 $BillingLogFile    = Join-Path $Data 'events\billing.log'
 $TrialFile         = Join-Path $Data 'trial.json'
+$CourtesyLogFile   = Join-Path $Data 'events\remote-courtesy.log'   # technician-started remote help on Protect / Plus / trial PCs
 
 function Test-PublicLink([string]$u) { [bool]($u -match '^https://[^\s"<>]+$' -and $u -notmatch 'PASTE_') }
 function Get-SignupLink([int]$plan) {
-    $k = @('PayLinkProtect', 'PayLinkPlus', 'PayLinkComplete')[[math]::Min(3, [math]::Max(1, $plan)) - 1]
+    if ($plan -ge 3) { return '' }   # Bliss Complete is sold in person only - phone number, never a link
+    $k = @('PayLinkProtect', 'PayLinkPlus')[[math]::Max(1, $plan) - 1]
     $u = Cfg $k ''
     if (Test-PublicLink $u) { $u } else { '' }
 }
@@ -3230,7 +3239,7 @@ function Update-BillingState {
 }
 
 function Remove-BillingFiles {
-    Remove-Item $BillingNoticeFile, $BillingShownFile, $BillingLogFile, $TrialFile -Force -ErrorAction SilentlyContinue
+    Remove-Item $BillingNoticeFile, $BillingShownFile, $BillingLogFile, $TrialFile, $CourtesyLogFile -Force -ErrorAction SilentlyContinue
 }
 
 function Invoke-TrialRemoval {
@@ -3246,7 +3255,7 @@ function Invoke-TrialRemoval {
 
 function Invoke-Uninstall {
     Step 'Stop tray' { Stop-Tray; 'Stopped' }
-    Step 'Remove billing notice + trial state' { Remove-BillingFiles; 'Removed' }
+    Step 'Remove billing notice, trial state + courtesy log' { Remove-BillingFiles; 'Removed' }
     Step 'Remove registry backups' {
         Remove-Item $RegBackupDir -Recurse -Force -ErrorAction SilentlyContinue
         $mk = Join-Path $Data 'regbackup-setby-bliss.txt'
@@ -3559,6 +3568,13 @@ function Send-Ntfy([string]$title, [string]$msg, [int]$prio, [string[]]$tags, $a
 }
 
 function Get-Auth { $t = C 'PushToken' ''; if ($t) { @{ Authorization = "Bearer $t" } } else { @{} } }
+function Get-OfferButton {
+    $key = C 'CommandKey' ''
+    if (-not $key -or -not $script:cmdTopic) { return $null }
+    $b = @{ action = 'http'; label = 'Offer remote help'; url = "$($script:ntfyBase)/$($script:cmdTopic)"; method = 'POST'; body = "$key|remoteoffer" }
+    $h = Get-Auth; if ($h.Count) { $b.headers = $h }
+    @($b)
+}
 function Get-TechButtons {
     $key = C 'CommandKey' ''
     if (-not $key -or -not $script:cmdTopic) { return $null }
@@ -3571,6 +3587,31 @@ function Get-TechButtons {
     )
     if ($h.Count) { foreach ($x in $b) { $x.headers = $h } }
     $b
+}
+
+# Technician-started remote help (3.10.0): any plan. The client is asked first; nothing is installed or removed,
+# LogMeIn Rescue is not touched. Accepting just tells SWAT PC to connect (the same as "Request remote help").
+# On Protect / Plus / trial PCs an accepted session is a courtesy session: logged for the monthly count.
+function Show-RemoteOffer {
+    if ($script:busy) { return }
+    $script:busy = $true
+    try {
+        $r = Show-Dialog "$(Company) would like to connect" "$(Company) would like to connect to help you. Allow?`n`n$(Tech) from $(Company) will connect to your computer and you can watch everything on your screen. If anyone else ever asks to get on your computer, say no and call $(Company) at $(Phone)." @('Allow', 'Not now')
+        $tier = Get-Tier
+        $courtesy = ($tier -lt 3) -or (Is-Trial)
+        if ($r -eq 'Allow') {
+            try { Write-EventLog -LogName Application -Source 'SWATPC Bliss' -EventId 2731 -EntryType Information -Message "Client $(Who) ($env:USERNAME) accepted technician remote help on $env:COMPUTERNAME$(if ($courtesy) { " (courtesy session, plan $(Tier-Name $tier))" })" -ErrorAction Stop } catch { }
+            if ($courtesy) {
+                try { Write-EventLog -LogName Application -Source 'SWATPC Bliss' -EventId 2730 -EntryType Information -Message "Courtesy remote session on $env:COMPUTERNAME ($(Tier-Name $tier)) for $(Who) ($env:USERNAME), started by $(Company) technician" -ErrorAction Stop } catch { }
+                try { Add-Content -Path (Join-Path $env:ProgramData 'SWATPC\events\remote-courtesy.log') -Value ("{0}|{1}|{2}|{3}|{4}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:COMPUTERNAME, $env:USERNAME, (Who), "started by $(Company) technician") } catch { }
+            }
+            Add-Content -Path (Join-Path $env:ProgramData 'SWATPC\events\requests.log') -Value ("{0}|{1}|{2}|{3}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $env:USERNAME, (Who), 'tech-offer-accepted')
+            [void](Send-Ntfy "Remote help ACCEPTED: $(Who) ($env:COMPUTERNAME)" "$(Who) accepted your remote help offer.`nComputer: $env:COMPUTERNAME`nPlan: $(Tier-Name $tier)$(if ($courtesy) { ' - courtesy session (logged)' })`nConnect in Level now." 4 @('computer', 'white_check_mark') (Get-TechButtons))
+            [void](Show-Dialog 'Thanks!' "$(Tech) from $(Company) is connecting now. If a window asks you to allow the connection, click Allow.`n`nYou can keep using your computer until then.")
+        } else {
+            [void](Send-Ntfy "Remote help declined: $(Who) ($env:COMPUTERNAME)" "$(Who) chose Not now (or closed the question).`nComputer: $env:COMPUTERNAME`nPlan: $(Tier-Name $tier)" 3 @('no_entry_sign'))
+        }
+    } finally { $script:busy = $false }
 }
 
 # Only these fixed replies can be shown - no free text, so nobody can push a fake "SWAT PC" message
@@ -3589,6 +3630,7 @@ function Handle-Command([string]$raw) {
                 try { [void](Show-Dialog "Message from $(Company)" "$(Tech) from $(Company) will connect to your computer in about 5 minutes to help. You don't need to do anything.`n`nIf anyone else asks to get on your computer, say no and call $(Company) at $(Phone).") } finally { $script:busy = $false }
             }
         }
+        'remoteoffer' { Show-RemoteOffer }
         'willcall' {
             if (-not $script:busy) {
                 $script:busy = $true
@@ -3673,6 +3715,7 @@ function Get-State {
 function Open-Target([string]$t) { try { Start-Process $t } catch { } }
 
 function Show-Locked([string]$feature, [int]$need) {
+    if ($need -ge 3) { Show-RemoteComplete; return }
     [void](Show-Dialog "Upgrade to $(Tier-Name $need)" "$feature is included with $(Tier-Name $need).`n`nCall $(Company) at $(Phone) to upgrade your plan.")
 }
 
@@ -3680,7 +3723,8 @@ function Show-Locked([string]$feature, [int]$need) {
 function Is-Trial { (C 'Trial' '0') -eq '1' }
 function Test-PublicLink([string]$u) { [bool]($u -match '^https://[^\s"<>]+$' -and $u -notmatch 'PASTE_') }
 function Get-SignupLink([int]$plan) {
-    $k = @('PayLinkProtect', 'PayLinkPlus', 'PayLinkComplete')[[math]::Min(3, [math]::Max(1, $plan)) - 1]
+    if ($plan -ge 3) { return '' }   # Bliss Complete is sold in person only - phone number, never a link
+    $k = @('PayLinkProtect', 'PayLinkPlus')[[math]::Max(1, $plan) - 1]
     $u = C $k ''
     if (Test-PublicLink $u) { $u } else { '' }
 }
@@ -3694,7 +3738,7 @@ function Get-TrialDaysLeft {
     } catch { return -1 }
 }
 function Show-TrialLocked([string]$feature, [int]$need) {
-    $plan = [math]::Max($need, (Get-TrialPlan))
+    $plan = [math]::Min(2, [math]::Max($need, (Get-TrialPlan)))
     $link = Get-SignupLink $plan
     $msg = "$feature is not available in the trial version.`n`nIt's included with $(Tier-Name $need)$(if ($need -lt 3) { ' and up' }). Sign up any time to keep your protection after the trial, or call $(Company) at $(Phone)."
     if ($link) {
@@ -3894,9 +3938,9 @@ function Invoke-Key([string]$k) {
         's_upd'  { $script:panel.Hide(); if ($script:rebootNeeded) { Start-UpdateRestart } else { Open-Dashboard } }
         'restart' { $script:panel.Hide(); Start-UpdateRestart }
         's_*'    { $script:panel.Hide(); Open-Dashboard }
-        'up'     { $script:panel.Hide(); if (Is-Trial) { Show-TrialInfo } else { Show-TierInfo ([math]::Min(3, $tier + 1)) } }
+        'up'     { $script:panel.Hide(); if (Is-Trial) { Show-TrialInfo } else { Show-TierInfo ([math]::Min(2, $tier + 1)) } }
         'chat'   { $script:panel.Hide(); if (Is-Trial) { Show-TrialLocked 'Live chat' 2 } elseif ($tier -lt 2) { Show-TierInfo 2 } else { Open-Chat } }
-        'remote' { $script:panel.Hide(); if (Is-Trial) { Show-TrialLocked 'Remote help' 3 } elseif ($tier -lt 3) { Show-TierInfo 3 } else { Request-Remote } }
+        'remote' { $script:panel.Hide(); if ((Is-Trial) -or $tier -lt 3) { Show-RemoteComplete } else { Request-Remote } }
         'call'   { $script:panel.Hide(); Show-Call }
         'site'   { $script:panel.Hide(); Open-Target (C 'Website') }
         'nums'   {
@@ -3919,6 +3963,10 @@ function Tier-Includes([int]$t) {
         3 { "Everything in $(Tier-Name 2), plus:`n- Remote help from a technician`n- No diagnostic fees`n- No in-shop labor charges`n- Priority on the repair bench" }
     }
 }
+# Complete is sold in person only: no online upgrade button anywhere, and no alert to SWAT PC from this card.
+function Show-RemoteComplete {
+    [void](Show-Dialog "Remote help is part of $(Tier-Name 3)" "Upgrade to $(Tier-Name 3) to get remote help whenever you need it, or call $(Company) at $(Phone) to set up a remote session. Some charges may apply." @('Close'))
+}
 function Show-TrialInfo {
     $p = Get-TrialPlan
     $left = Get-TrialDaysLeft
@@ -3934,6 +3982,8 @@ function Show-TierInfo([int]$t) {
     $cur = Get-Tier
     if ($t -eq $cur) {
         [void](Show-Dialog "Your plan: $(Tier-Name $t)" "$(Tier-Includes $t)`n`nThank you for choosing $(Company)!")
+    } elseif ($t -ge 3) {
+        [void](Show-Dialog (Tier-Name 3) "$(Tier-Includes 3)`n`nAsk us about $(Tier-Name 3): $(Phone)" @('Close'))
     } elseif ($t -gt $cur) {
         $r = Show-Dialog "Upgrade to $(Tier-Name $t)" "$(Tier-Includes $t)`n`nCall $(Company) at $(Phone) to upgrade. We switch your plan the same day." @("Call $(Company)", 'Not now')
         if ($r -like 'Call*') { Show-Call }
@@ -4119,7 +4169,7 @@ function Update-Panel {
         $tl = Get-TrialDaysLeft
         $script:hdrSub.Text = "$(C 'PlanName' 'Bliss') free trial$($script:Dot)$(if ($tl -gt 1) { "$tl days left" } elseif ($tl -eq 1) { '1 day left' } elseif ($tl -eq 0) { 'ended' } else { "v$(C 'Version' '')" })"
     }
-    $script:upChip.Visible = ($tier -lt 3) -or (Is-Trial)
+    $script:upChip.Visible = ($tier -lt 2) -or (Is-Trial)
     $script:upChip.Left = $script:hdrSub.Left + $script:hdrSub.PreferredWidth + 6
 
     $st = Get-StateCached
@@ -4194,10 +4244,10 @@ function Update-Panel {
     }
     if (Is-Trial) {
         Set-RowText $script:rows['remote'] 0xE72E 'Remote' 'Not in trial' $script:Violet $true
-        $script:helpText['remote'] = "Remote help is not available in the trial version. Click to see sign-up options."
+        $script:helpText['remote'] = "Remote help is part of $(Tier-Name 3). Click for details."
     } elseif ($tier -lt 3) {
         Set-RowText $script:rows['remote'] 0xE72E 'Remote' (Tier-Short 3) $script:Violet $true
-        $script:helpText['remote'] = "Remote help is included with $(Tier-Name 3). Click to see upgrade options."
+        $script:helpText['remote'] = "Remote help is part of $(Tier-Name 3). Click for details."
     } else {
         Set-RowText $script:rows['remote'] 0xE7F4 'Remote' 'Request help' $script:Muted $false
         $script:helpText['remote'] = "A technician connects to your screen and fixes it while you watch."
@@ -4645,7 +4695,7 @@ function Invoke-Assist([string]$a) {
         'esc' {
             Log-Assist 'escalated' $k
             $lbl = if ($tp) { $tp.Label } else { 'a problem' }
-            [void](Send-Ntfy "Help assistant: $(Who) ($env:COMPUTERNAME)" "The built-in fixes didn't solve: $lbl.`nComputer: $env:COMPUTERNAME`nPlan: $(Tier-Name (Get-Tier))" 3 @('wrench'))
+            [void](Send-Ntfy "Help assistant: $(Who) ($env:COMPUTERNAME)" "The built-in fixes didn't solve: $lbl.`nComputer: $env:COMPUTERNAME`nPlan: $(Tier-Name (Get-Tier))" 3 @('wrench') (Get-OfferButton))
             $c = @(Escalate-Choices)
             if ($c.Count) {
                 [void](Add-Msg "I'm sorry I couldn't fix it myself. I've let $(Company) know what we tried. Here's how to reach a person:")
@@ -5580,7 +5630,6 @@ $CfgLines = @(
     "FullOnboarding=$(if ($FullOnboarding) { 1 } else { 0 })"
     "PayLinkProtect=$PayLinkProtect"
     "PayLinkPlus=$PayLinkPlus"
-    "PayLinkComplete=$PayLinkComplete"
     "BillingPortalUrl=$BillingPortalUrl"
     "Billing=$Billing"
     "BillingNoticeDays=$BillingNoticeDays"
