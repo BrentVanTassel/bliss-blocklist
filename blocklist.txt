@@ -9,9 +9,9 @@
 #   [shortcuts]   desktop / Start menu shortcut names to delete (* = anything)
 # Sources: Malwarebytes / ThreatDown PUP detections (malwarebytes.com/blog/detections, threatdown.com/threat-detections),
 #          tech-support-scam reports (Bitdefender, Push Security, urlscan.io), SWAT PC bench finds.
-# Last reviewed: 2026-12-10
+# Last reviewed: 2026-12-17 (added Blazer, OneBrowser updater, Ace updater - found on a client PC)
 # Bump the version on every change (date, plus .2 .3 for more than one change in a day).
-Version: 2026.12.14
+Version: 2026.12.17
 
 [scam-tools]
 AnyDesk.exe | AnyDesk
@@ -57,6 +57,9 @@ OneBrowser
 Blaze Browser
 BlazeMedia
 Blazer Browser
+Blazer
+OneBUpdate
+AceUpdater
 EPISoftware
 
 [program-files]
@@ -74,6 +77,7 @@ OneBrowser*
 Shift Browser*
 Blaze Browser*
 Blazer Browser*
+Ace Browser*
 Web Companion*
 Restoro*
 Reimage*
@@ -106,6 +110,7 @@ OneBrowser*
 Shift Browser*
 Blaze Browser*
 Blazer*
+Ace Browser*
 EpiBrowser*
 Adapt Browser*
 Pulse Browser*
