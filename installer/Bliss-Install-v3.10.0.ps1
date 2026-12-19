@@ -104,7 +104,7 @@ $HelpUrl      = "https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklis
 $PayLinkProtect   = "PASTE_PROTECT_PAYMENT_LINK_HERE"     # Stripe Payment Link, Bliss Protect
 $PayLinkPlus      = "PASTE_PLUS_PAYMENT_LINK_HERE"        # Stripe Payment Link, Bliss Plus
 # (no Complete link: Bliss Complete is sold in person only - clients see the phone number instead)
-$BillingPortalUrl = "PASTE_CUSTOMER_PORTAL_LINK_HERE"     # Stripe Customer Portal login link (https://billing.stripe.com/p/login/...)
+$BillingPortalUrl = "https://billing.stripe.com/p/login/00w5kwg5p3PAb2S9gkasg00"   # Stripe Customer Portal login link ("My account")
 # "Needs Billing" notice: 1 = ask the client to update their payment method. Set by the Level tag BLISS-BILLING.
 $Billing          = 0
 $BillingNoticeDays = 7               # show the notice at most once every this many days
@@ -115,6 +115,8 @@ $TrialDays        = 30
 $TrialNoticeDays  = 5                # start the sign-up notice this many days before the end
 $TrialNoticeEveryDays = 3            # trial notice at most once every this many days
 $TrialGraceDays   = 7                # days after the end before Bliss removes itself (never if the Level agent is on the PC)
+$EndedGraceDays   = 7                # Level tag BLISS-ENDED: days of "your plan has ended" notice before Bliss removes itself
+                                     # (removes right away if the client already clicked Remove Bliss)
 
 # Websites still allowed to show notifications (everything else is blocked)
 #   e.g. "[*.]zendesk.com,[*.]zopim.com" on YOUR computer so chat alerts still work
@@ -239,7 +241,7 @@ $EngineCode = @'
   Exit codes: 0 = all OK, 1001 = warnings, 1002 = something failed
 #>
 param(
-    [ValidateSet('Setup','Daily','Weekly','Monthly','Report','Quick','All','Auto','Test','Web','Apps','Tray','Net','NetFix','Lists','FixPrinter','FixSound','FixUpdates','Checkup','Uninstall')]
+    [ValidateSet('Setup','Daily','Weekly','Monthly','Report','Quick','All','Auto','Test','Web','Apps','Tray','Net','NetFix','Lists','FixPrinter','FixSound','FixUpdates','Checkup','Upkeep','LevelWatch','RepairLevel','RemoveRequest','CancelTalk','Ended','Uninstall')]
     [string]$Task = 'Auto',
     [switch]$ShowReport
 )
@@ -561,7 +563,8 @@ $Stats = Get-Stats (Get-Date -Format 'yyyy-MM')
 $StateFile = Join-Path $Data 'state.json'
 $State = Read-Json $StateFile
 if (-not $State) { $State = New-Object psobject }
-foreach ($k in 'LastDailyAt', 'LastWeeklyAt', 'LastMonthlyAt', 'LastReport', 'Onboarded', 'BlockListCheckedAt', 'DeferWeeklyUntil', 'DeferMonthlyUntil') {
+foreach ($k in 'LastDailyAt', 'LastWeeklyAt', 'LastMonthlyAt', 'LastReport', 'Onboarded', 'BlockListCheckedAt', 'DeferWeeklyUntil', 'DeferMonthlyUntil',
+             'MCycleStart', 'M_Restore', 'M_Drive', 'M_Repair', 'M_Cleanup', 'M_Scan', 'M_ScanStart', 'M_ScanTries', 'OnboardDoneAt', 'LevelReinstallAt', 'LevelKeyWarnAt', 'CancelTalkAt', 'PlanEndedPushed') {
     if (-not ($State.PSObject.Properties.Name -contains $k)) { $State | Add-Member -NotePropertyName $k -NotePropertyValue '' }
 }
 function Get-StateTime([string]$k) {
@@ -573,7 +576,7 @@ function Get-StateTime([string]$k) {
 $LogDir = Join-Path $Data 'logs'
 New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
 Get-ChildItem $LogDir -Filter '*.log' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 40 | Remove-Item -Force -ErrorAction SilentlyContinue
-if ($Task -notin 'Net', 'FixPrinter', 'FixSound', 'FixUpdates', 'Checkup') { try { Start-Transcript -Path (Join-Path $LogDir ("{0}-{1}.log" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $Task)) -Force | Out-Null } catch { } }
+if ($Task -notin 'Net', 'FixPrinter', 'FixSound', 'FixUpdates', 'Checkup', 'Upkeep', 'LevelWatch', 'CancelTalk') { try { Start-Transcript -Path (Join-Path $LogDir ("{0}-{1}.log" -f (Get-Date -Format 'yyyy-MM-dd_HHmm'), $Task)) -Force | Out-Null } catch { } }
 
 # ---------------------------------------------------------------- step runner
 $Results = New-Object System.Collections.ArrayList
@@ -1516,11 +1519,13 @@ function Register-BlissApp {
     Set-Reg $k 'DisplayVersion' $ver
     Set-Reg $k 'Publisher' (Cfg 'CompanyName' 'SWAT PC')
     Set-Reg $k 'InstallLocation' $Dir
-    Set-Reg $k 'UninstallString' "`"$PSExe`" -NoProfile -ExecutionPolicy Bypass -File `"$Dir\Bliss.ps1`" -Task Uninstall"
+    Set-Reg $k 'UninstallString' "`"$PSExe`" -NoProfile -ExecutionPolicy Bypass -File `"$Dir\Bliss.ps1`" -Task RemoveRequest"
     if (Cfg 'Phone')   { Set-Reg $k 'HelpTelephone' (Cfg 'Phone') }
     if (Cfg 'Website') { Set-Reg $k 'URLInfoAbout' (Cfg 'Website') }
     if (-not (Get-ItemProperty $k -Name InstallDate -ErrorAction SilentlyContinue)) { Set-Reg $k 'InstallDate' (Get-Date -Format 'yyyyMMdd') }
-    Set-Reg $k 'NoRemove' 1 'DWord'
+    # walk-in trial: the client may remove it from Settings > Apps (same as "End trial and remove" in the tray).
+    # paying client: locked - removal goes through the tray request + Brent (keeps scammers from talking them out of it)
+    Set-Reg $k 'NoRemove' $(if ((Cfg 'Trial' '0') -eq '1' -and -not (Test-LevelAgent)) { 0 } else { 1 }) 'DWord'
     Set-Reg $k 'NoModify' 1 'DWord'
     Set-Reg $k 'NoRepair' 1 'DWord'
     Set-Reg 'HKLM:\SOFTWARE\SWATPC\Bliss' 'Version' $ver
@@ -1920,11 +1925,14 @@ function Start-QuickScan {
 # ================================================================ MONTHLY STEPS
 
 function Invoke-SystemRepair {
-    $d = Start-Process dism.exe -ArgumentList '/Online', '/Cleanup-Image', '/RestoreHealth', '/Quiet' -WindowStyle Hidden -Wait -PassThru
+    # 3.10.0: lowest CPU priority so whoever is using the PC always comes first
+    $d = Start-Process dism.exe -ArgumentList '/Online', '/Cleanup-Image', '/RestoreHealth', '/Quiet' -WindowStyle Hidden -PassThru
+    Set-LowPriority $d; $d.WaitForExit()
     if ($d.ExitCode -eq 0) { $Stats.Dism = 'Windows image healthy' } else { $Stats.Dism = "DISM returned code $($d.ExitCode)" }
 
     $tmp = Join-Path $Data 'sfc-last.txt'
-    Start-Process sfc.exe -ArgumentList '/scannow' -WindowStyle Hidden -Wait -RedirectStandardOutput $tmp | Out-Null
+    $sp = Start-Process sfc.exe -ArgumentList '/scannow' -WindowStyle Hidden -RedirectStandardOutput $tmp -PassThru
+    Set-LowPriority $sp; $sp.WaitForExit()
     $o = ((Get-Content $tmp -Raw -ErrorAction SilentlyContinue) -replace "`0", '')
     if ($o -match 'did not find any integrity violations') { $Stats.Sfc = 'No problems found' }
     elseif ($o -match 'successfully repaired')             { $Stats.Sfc = 'Found and repaired damaged system files' }
@@ -1948,9 +1956,11 @@ function Invoke-DiskCleanup {
     }
     $before = Get-FreeBytes
     $p = Start-Process cleanmgr.exe -ArgumentList '/sagerun:99' -WindowStyle Hidden -PassThru
+    Set-LowPriority $p
     $timedOut = -not $p.WaitForExit(45 * 60 * 1000)
     if ($timedOut) { try { $p.Kill() } catch { } }
-    Start-Process dism.exe -ArgumentList '/Online', '/Cleanup-Image', '/StartComponentCleanup', '/Quiet' -WindowStyle Hidden -Wait | Out-Null
+    $c = Start-Process dism.exe -ArgumentList '/Online', '/Cleanup-Image', '/StartComponentCleanup', '/Quiet' -WindowStyle Hidden -PassThru
+    Set-LowPriority $c; $c.WaitForExit()
     [int64]$freed = [math]::Max(0, (Get-FreeBytes) - $before)
     $Stats.BytesCleaned = [int64]$Stats.BytesCleaned + $freed
     $msg = "$([math]::Round($freed / 1MB)) MB freed by Disk Cleanup"
@@ -1975,8 +1985,16 @@ function Test-DriveHealth {
 function Start-FullScan {
     $mode = (Get-MpComputerStatus).AMRunningMode
     if ($mode -ne 'Normal') { return "Skipped - Defender is in $mode mode" }
-    Start-Process "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ArgumentList '-Scan', '-ScanType', '2' -WindowStyle Hidden
-    'Full scan started in the background'
+    # 3.10.0: keep Defender's scans to about 20% CPU so the PC stays usable while it scans
+    try { Set-MpPreference -ScanAvgCPULoadFactor 20 -ErrorAction Stop } catch { }
+    $p = Start-Process "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" -ArgumentList '-Scan', '-ScanType', '2' -WindowStyle Hidden -PassThru
+    Set-LowPriority $p
+    'Full scan started in the background (limited to about 20% CPU)'
+}
+
+function Set-LowPriority($proc) {
+    if (-not $proc) { return }
+    try { $proc.PriorityClass = [Diagnostics.ProcessPriorityClass]::Idle } catch { }
 }
 
 # ================================================================ REPORT
@@ -2217,6 +2235,11 @@ function Write-StatusFile {
         RebootNeeded = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
         LastUpdate   = $lastUpd
         SmartAppControl = (Get-SmartAppControl)
+        TuneupActive = [bool](Get-StateTime 'MCycleStart')
+        TuneupDone   = @(@('M_Restore', 'M_Drive', 'M_Repair', 'M_Cleanup', 'M_Scan') | Where-Object { [string]$State.$_ }).Count
+        TuneupLast   = [string]$State.LastMonthlyAt
+        RemovalRequested = [bool](Test-Path (Join-Path $Data 'removal-request.json'))
+        PlanEnded    = [bool](Test-Path (Join-Path $Data 'plan-ended.flag'))
     } | ConvertTo-Json | Set-Content (Join-Path $Data 'status.json') -Encoding UTF8
     "Saved (firewall $fw, scam blocking $($blocks -gt 0 -and $popups), last update $lastUpd)"
 }
@@ -2941,10 +2964,19 @@ function Write-ProtectionPage {
     $dBk = BTile 'Cloud backup' $bkState $bkVal 'Details' $bkBody
 
     # ---- maintenance
-    function MTile2([string]$title, $done, [string]$next, [string]$summary, [string[]]$tasks) {
+    function MTile2([string]$title, $done, [string]$next, [string]$summary, [string[]]$tasks, [string[]]$marks = @()) {
         $st = if ($done) { 'g' } else { 'n' }
         $val = if ($done) { "Done $(T (Ago $done))" } else { 'Scheduled' }
-        $li = ($tasks | ForEach-Object { $p = $_ -split '\|', 2; "<li><span class='dot $st'></span><div><b>$($p[0])</b><span>$($p[1])</span></div></li>" }) -join ''
+        $i = -1
+        if ($marks.Count) {
+            # tune-up in progress: each step checks off as it finishes
+            $nDone = @($marks | Where-Object { [string]$State.$_ }).Count
+            $st = 'a'; $val = "In progress &middot; $nDone of $($marks.Count) done"; $next = 'Now'
+        }
+        $li = ($tasks | ForEach-Object {
+            $i++; $p = $_ -split '\|', 2
+            $d = if ($marks.Count) { if ([string]$State.($marks[$i])) { 'g' } else { 'n' } } else { $st }
+            "<li><span class='dot $d'></span><div><b>$($p[0])</b><span>$($p[1])</span></div></li>" }) -join ''
         Drop $st $title "<span class='mnext2'>Next &middot; $next</span>$val" "<ul class='mlist'>$li</ul>" "<span class='cnt'>$summary</span>"
     }
     $nextMon = $now.Date.AddDays(7 - (([int]$now.DayOfWeek + 6) % 7))
@@ -2962,7 +2994,9 @@ function Write-ProtectionPage {
         'Startup check|Flags new programs that start with Windows',
         'Restore point|A save point to roll back to if anything goes wrong',
         'Quick virus scan|Scans the places viruses hide most')
-    $mMonthly = MTile2 'Monthly' $lm $nextM.ToString('MMM d') '5 tasks' @(
+    if (-not (Get-StateTime 'MCycleStart')) { try { $nextM = Get-NextMonthlyDate } catch { } }
+    $mMarks = if (Get-StateTime 'MCycleStart') { @('M_Restore', 'M_Repair', 'M_Cleanup', 'M_Drive', 'M_Scan') } else { @() }
+    $mMonthly = MTile2 'Monthly' $lm $nextM.ToString('MMM d') '5 tasks' -marks $mMarks -tasks @(
         'Restore point|Saved before the tune-up, just in case',
         'Windows repair|Finds and fixes damaged system files',
         'Deep cleanup|Old updates, caches &amp; recycle bin',
@@ -3128,6 +3162,8 @@ function Get-WhoLabel { $w = Cfg 'ClientName' ''; if ($w) { "$w ($env:COMPUTERNA
 function Write-BillingLog([string]$msg) { try { Add-Content -Path $BillingLogFile -Value ("{0}|SYSTEM|{1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) } catch { } }
 
 $script:TrialRemoveNow = $false
+$script:PlanRemoveNow = $false
+$script:RemovedNow = $false
 function Update-BillingState {
     $plans = @('Protect', 'Plus', 'Complete')
     $old = Read-Json $BillingNoticeFile
@@ -3203,6 +3239,30 @@ function Update-BillingState {
         $out = 'Trial converted to a paid plan'
     }
 
+    # ---------- plan ended (Level tag BLISS-ENDED: the Level loader writes plan-ended.flag) ----------
+    if (-not $notice -and -not $script:TrialRemoveNow -and (Cfg 'Trial' '0') -ne '1' -and (Test-Path $PlanEndedFlag)) {
+        $endedAt = Get-Date
+        try { $endedAt = [datetime]((Get-Content $PlanEndedFlag -Raw -ErrorAction Stop).Trim()) } catch { }
+        $remove = $endedAt.Date.AddDays((Get-CfgInt 'EndedGraceDays' 7))
+        if (Test-Path $RemovalFile) {
+            $script:PlanRemoveNow = $true
+            $out = 'Plan ended and the client asked to remove Bliss - removing now'
+        } elseif ((Get-Date) -ge $remove) {
+            $script:PlanRemoveNow = $true
+            $out = "Plan ended $($endedAt.ToString('MMM d')), notice period over - removing Bliss"
+        } else {
+            $notice = [ordered]@{ Mode = 'plan-ended'; Url = ''; Plan = ''; DaysLeft = 0; EndDate = $endedAt.ToString('yyyy-MM-dd'); RemoveDate = $remove.ToString('yyyy-MM-dd'); IntervalDays = 2 }
+            if (-not $State.PlanEndedPushed) {
+                $State.PlanEndedPushed = (Get-Date).ToString('s'); Save-Progress
+                Log-Event 2733 Warning "SWAT PC Bliss plan ended on $env:COMPUTERNAME (Level tag BLISS-ENDED). The client sees a notice; Bliss removes itself on $($remove.ToString('d'))."
+                Send-Push "Bliss plan ended: $(Get-WhoLabel)" "BLISS-ENDED tag found. The client sees 'your plan has ended' and Bliss removes itself $($remove.ToString('MMM d')) unless you take the tag off." 'default' 'hourglass'
+            }
+            $out = "Plan ended - notice on, removes itself $($remove.ToString('MMM d'))"
+        }
+    } elseif (-not (Test-Path $PlanEndedFlag) -and $State.PlanEndedPushed) {
+        $State.PlanEndedPushed = ''; Save-Progress      # tag taken off: back to normal
+    }
+
     # ---------- "Needs Billing" (Level tag BLISS-BILLING) ----------
     if (-not $notice -and -not $script:TrialRemoveNow -and (Cfg 'Trial' '0') -ne '1' -and (Cfg 'Billing' '0') -eq '1') {
         $portal = Cfg 'BillingPortalUrl' ''
@@ -3228,7 +3288,7 @@ function Update-BillingState {
         if ($old -and [string]$old.Mode -eq [string]$notice.Mode -and $old.Since) { $since = [string]$old.Since }
         $notice.Since = $since
         $notice.Level = 'yellow'
-        if ($notice.Mode -eq 'trial-expired') { $notice.Level = 'red' }
+        if ($notice.Mode -in 'trial-expired', 'plan-ended') { $notice.Level = 'red' }
         elseif ($notice.Mode -eq 'billing') { try { if (((Get-Date) - [datetime]$since).TotalDays -ge $notice.IntervalDays) { $notice.Level = 'red' } } catch { } }
         try { ([pscustomobject]$notice) | ConvertTo-Json | Set-Content $BillingNoticeFile -Encoding UTF8 } catch { }
     } else {
@@ -3239,7 +3299,8 @@ function Update-BillingState {
 }
 
 function Remove-BillingFiles {
-    Remove-Item $BillingNoticeFile, $BillingShownFile, $BillingLogFile, $TrialFile, $CourtesyLogFile -Force -ErrorAction SilentlyContinue
+    Remove-Item $BillingNoticeFile, $BillingShownFile, $BillingLogFile, $TrialFile, $CourtesyLogFile, $RemovalFile, $PlanEndedFlag -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $Data 'private') -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 function Invoke-TrialRemoval {
@@ -3248,6 +3309,144 @@ function Invoke-TrialRemoval {
     $end = ''; try { $end = ([datetime]$tj.Start).Date.AddDays((Get-CfgInt 'TrialDays' 30)).ToString('MMM d') } catch { }
     Log-Event 2707 Warning "Bliss walk-in trial on $env:COMPUTERNAME ended$(if ($end) { " $end" }) and was not converted. Bliss is removing itself now."
     Send-Push "Bliss trial removed: $(Get-WhoLabel)" "Trial ended$(if ($end) { " $end" }) without sign-up. Bliss uninstalled itself (same steps as Bliss-Uninstall). Good one to call for a re-offer." 'default' 'wastebasket'
+    Invoke-Uninstall
+}
+
+# ================================================================ LEVEL SAFETY NET + REMOVAL REQUESTS (3.10.0)
+# Level agent: Defender never touches it (Level's own guidance: exclude the executable, not the folder),
+# a watchdog restarts it if it stops and reinstalls it if it disappears (Level's signed installer only,
+# with the install key Brent's private loader left in a SYSTEM-only folder), plus a hidden one-click
+# "Repair connection" for the client. Removal: trial = right away; paying client = a REQUEST that Brent
+# checks against Stripe (BLISS-ENDED tag in Level finishes it), so nobody can be talked into removing it.
+$RemovalFile   = Join-Path $Data 'removal-request.json'
+$PlanEndedFlag = Join-Path $Data 'plan-ended.flag'
+$LevelKeyFile  = Join-Path $Data 'private\level.key'
+$LevelGroups   = @{ 1 = '77030'; 2 = '77031'; 3 = '77032' }   # Level: SWAT PC > Protect / Plus / Complete
+
+function Get-LevelService { Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Name -like 'Level*' -or $_.DisplayName -like 'Level*' } | Select-Object -First 1 }
+function Get-LevelExe {
+    $s = Get-LevelService
+    if ($s) {
+        try { $p = (Get-CimInstance Win32_Service -Filter "Name='$($s.Name)'" -ErrorAction Stop).PathName; if ($p -match '^"?([^"]+?\.exe)') { return $Matches[1] } } catch { }
+    }
+    Join-Path $env:ProgramFiles 'Level\Level.exe'
+}
+function Set-LevelExclusion {
+    if ((Cfg 'Trial' '0') -eq '1' -or -not (Get-LevelService)) { return 'No Level agent on this PC' }
+    $exe = Get-LevelExe
+    $have = @(); try { $have = @((Get-MpPreference -ErrorAction Stop).ExclusionPath) } catch { }
+    if ($have -contains $exe) { return "Level agent already excluded from scans ($exe)" }
+    Add-MpPreference -ExclusionPath $exe -ErrorAction Stop
+    "Level agent excluded from Defender scans ($exe)"
+}
+function Install-LevelAgent([string]$why) {
+    $key = ''; try { $key = (Get-Content $LevelKeyFile -Raw -ErrorAction Stop).Trim() } catch { }
+    if ($key -notmatch '^[A-Za-z0-9]{12,64}$') { return 'FAIL: no Level install key on this PC' }
+    $tier = [math]::Min(3, [math]::Max(1, (Get-CfgInt 'Tier' 1)))
+    $msi = Join-Path $env:TEMP 'swatpc-level.msi'
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        (New-Object Net.WebClient).DownloadFile('https://downloads.level.io/level.msi', $msi)
+    } catch { return "FAIL: could not download the Level installer - $($_.Exception.Message)" }
+    $sig = Get-AuthenticodeSignature $msi
+    if ($sig.Status -ne 'Valid' -or [string]$sig.SignerCertificate.Subject -notmatch 'LEVEL SOFTWARE') {
+        Remove-Item $msi -Force -ErrorAction SilentlyContinue
+        return "FAIL: Level installer signature not trusted ($($sig.Status) / $($sig.SignerCertificate.Subject)) - not installed"
+    }
+    $p = Start-Process msiexec.exe -Wait -PassThru -WindowStyle Hidden -ArgumentList "/i `"$msi`" LEVEL_API_KEY=$($key):$($LevelGroups[$tier]) /qn"
+    Remove-Item $msi -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 24; $i++) {
+        Start-Sleep -Seconds 5
+        $s = Get-LevelService
+        if ($s -and $s.Status -eq 'Running') { try { [void](Set-LevelExclusion) } catch { }; return "Level agent reinstalled ($why)" }
+    }
+    "FAIL: Level installer finished (code $($p.ExitCode)) but the Level service is not running"
+}
+function Invoke-LevelWatch {
+    if ((Cfg 'Trial' '0') -eq '1') { return 'Trial PC - no Level agent' }
+    if ((Cfg 'ListSource' 'github') -ne 'level' -and -not (Test-Path $LevelKeyFile)) { return 'Not a Level-managed PC' }
+    $s = Get-LevelService
+    if ($s -and $s.Status -eq 'Running') { return 'Level agent running' }
+    $state = if ($s) { 'stopped' } else { 'missing' }
+    if ($s) {
+        try { Start-Service $s.Name -ErrorAction Stop; Start-Sleep -Seconds 5; $s.Refresh() } catch { }
+        if ($s.Status -eq 'Running') {
+            Log-Event 2720 Warning "The Level agent was stopped on $env:COMPUTERNAME - Bliss started it again."
+            Send-Push "Level restarted: $(Get-WhoLabel)" 'The Level agent was stopped. Bliss started it again.' 'default' 'wrench'
+            return 'Level agent was stopped - started it again'
+        }
+    }
+    if (-not (Test-Path $LevelKeyFile)) {
+        $w = Get-StateTime 'LevelKeyWarnAt'
+        if (-not $w -or ((Get-Date) - $w).TotalHours -ge 24) {
+            $State.LevelKeyWarnAt = (Get-Date).ToString('s'); Save-Progress
+            Log-Event 2721 Error "The Level agent is $state on $env:COMPUTERNAME and this PC has no Level install key, so Bliss cannot reinstall it."
+            Send-Push "Level DOWN: $(Get-WhoLabel)" "The Level agent is $state and Bliss has no install key on this PC to reinstall it." 'high' 'rotating_light'
+        }
+        return "WARN: Level agent $state - no install key on this PC"
+    }
+    $last = Get-StateTime 'LevelReinstallAt'
+    if ($last -and ((Get-Date) - $last).TotalHours -lt 6) { return "WARN: Level agent $state - reinstall already tried at $($last.ToString('t'))" }
+    $State.LevelReinstallAt = (Get-Date).ToString('s'); Save-Progress
+    $r = Install-LevelAgent $state
+    if ($r -like 'FAIL*') {
+        Log-Event 2721 Error "The Level agent is $state on $env:COMPUTERNAME and Bliss could not reinstall it: $r"
+        Send-Push "Level DOWN: $(Get-WhoLabel)" "The Level agent is $state and Bliss could not reinstall it.`n$r" 'high' 'rotating_light'
+        return "WARN: $r"
+    }
+    Log-Event 2722 Warning "The Level agent was $state on $env:COMPUTERNAME - Bliss reinstalled it."
+    Send-Push "Level reinstalled: $(Get-WhoLabel)" "The Level agent was $state. Bliss reinstalled it." 'default' 'wrench'
+    $r
+}
+function Invoke-RepairLevel {
+    # started by the client from the hidden "Repair connection" (one click on the version number)
+    if ((Cfg 'Trial' '0') -eq '1') { return 'Trial PC - no Level agent' }
+    $s = Get-LevelService
+    $r = ''
+    if ($s) {
+        try { Restart-Service $s.Name -Force -ErrorAction Stop; Start-Sleep -Seconds 8; $s.Refresh() } catch { }
+        if ($s.Status -eq 'Running') { $r = 'Level agent restarted' }
+    }
+    if (-not $r) { $r = Install-LevelAgent 'Repair connection' }
+    Log-Event 2723 Information "The client used Repair connection on $env:COMPUTERNAME. Result: $r"
+    Send-Push "Repair connection used: $(Get-WhoLabel)" "The client clicked Repair connection.`nResult: $r" $(if ($r -like 'FAIL*') { 'high' } else { 'low' }) 'wrench'
+    if ($r -like 'FAIL*') { "WARN: $r" } else { $r }
+}
+function Invoke-RemoveRequest {
+    $who = Get-WhoLabel
+    if ((Cfg 'Trial' '0') -eq '1' -and -not (Test-LevelAgent)) {
+        Log-Event 2708 Warning "The client ended the Bliss walk-in trial early on $env:COMPUTERNAME. Bliss is removing itself now."
+        Write-BillingLog 'trial ended early by the client'
+        Send-Push "Trial removed early: $who" 'The client chose End trial and remove. Bliss uninstalled itself (same steps as Bliss-Uninstall). Good one to call.' 'default' 'wastebasket'
+        Invoke-Uninstall
+        $script:RemovedNow = $true
+        return 'Trial ended by the client - Bliss removed'
+    }
+    $old = Read-Json $RemovalFile
+    if ($old -and $old.RequestedAt) {
+        try { if (((Get-Date) - [datetime][string]$old.RequestedAt).TotalHours -lt 24) { return "Removal already requested $([string]$old.RequestedAt)" } } catch { }
+    }
+    $user = ''; try { $user = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch { }
+    ([pscustomobject]@{ RequestedAt = (Get-Date).ToString('s'); User = [string]$user; Plan = (Get-CfgInt 'Tier' 1) }) | ConvertTo-Json | Set-Content $RemovalFile -Encoding UTF8
+    Log-Event 2730 Warning "The client asked to remove SWAT PC Bliss on $env:COMPUTERNAME$(if ($user) { " (signed in: $user)" }). It is removed once the plan is canceled (Level tag BLISS-ENDED)."
+    Write-BillingLog 'client requested removal'
+    Send-Push "Removal requested: $who" "The client asked to remove Bliss.`nIf their plan is canceled in Stripe: tag the PC BLISS-ENDED in Level and it removes itself.`nIf they are still paying: give them a call - nothing is removed." 'high' 'warning'
+    if (Test-Path $PlanEndedFlag) { $script:PlanRemoveNow = $true }
+    'Removal request recorded'
+}
+function Invoke-CancelTalk {
+    $last = Get-StateTime 'CancelTalkAt'
+    if ($last -and ((Get-Date) - $last).TotalHours -lt 12) { return 'Already sent' }
+    $State.CancelTalkAt = (Get-Date).ToString('s'); Save-Progress
+    Log-Event 2731 Information "The client opened Remove Bliss on $env:COMPUTERNAME and chose Talk to us."
+    Send-Push "Thinking about canceling: $(Get-WhoLabel)" 'The client opened Remove Bliss and chose Talk to us. Good time to give them a call.' 'high' 'telephone_receiver'
+    'Sent'
+}
+function Invoke-PlanRemoval {
+    $asked = Test-Path $RemovalFile
+    $why = if ($asked) { 'the client asked to remove it and the plan is canceled (BLISS-ENDED)' } else { 'the plan ended (BLISS-ENDED) and the notice period is over' }
+    Log-Event 2734 Warning "SWAT PC Bliss is removing itself from $env:COMPUTERNAME: $why."
+    Send-Push "Bliss removed: $(Get-WhoLabel)" "Bliss uninstalled itself - $why. Delete the PC from Level when you're ready." 'default' 'wastebasket'
     Invoke-Uninstall
 }
 
@@ -3364,6 +3563,7 @@ function Run-Setup {
     Step 'Common fixes page' { Write-HelpPage }
     Step 'Scam + junk program blocks' { Set-AppBlocks }
     Step 'Restore points enabled' { Enable-RestorePoints }
+    Step 'Level agent protected' { Set-LevelExclusion }
     Step 'Version registered' { Register-BlissApp }
     Step 'Billing notice / trial' { Update-BillingState }
     Step 'Tray icon' { Start-Tray }
@@ -3405,6 +3605,158 @@ function Run-Monthly {
     try { [void](Write-ProtectionPage) } catch { }
 }
 
+# ================================================================ UPKEEP (3.10.0)
+# The monthly tune-up, done gently. Task 'SWAT PC Bliss Upkeep' runs this every 30 minutes and after startup.
+#  - New to Bliss: the first tune-up starts a few minutes after install (no 30-day wait).
+#  - After that: due on the 1st of each month (or the first time the PC is on after the 1st), skipped for
+#    a month if the last tune-up finished in the 2 weeks before that 1st.
+#  - One step per run, light steps first. Heavy steps only start on AC power when the PC is not busy, run at
+#    the lowest priority, and the virus scan is held to ~20% CPU. After 48 hours they go ahead anyway
+#    (still low priority) so every PC gets its tune-up. Updates keep their progress - nothing repeats.
+$UpkeepSteps = [ordered]@{
+    M_Restore = 'Restore point'
+    M_Drive   = 'Drive health'
+    M_Repair  = 'Windows repair'
+    M_Cleanup = 'Deep cleanup'
+    M_Scan    = 'Full virus scan'
+}
+
+function Test-MonthlyDue {
+    $lm = Get-StateTime 'LastMonthlyAt'
+    if (-not $lm) { return $true }
+    $now = Get-Date
+    $first = (Get-Date -Year $now.Year -Month $now.Month -Day 1).Date
+    return ($lm -lt $first.AddDays(-14))
+}
+
+function Get-NextMonthlyDate {
+    $now = Get-Date
+    $nf = (Get-Date -Year $now.Year -Month $now.Month -Day 1).Date.AddMonths(1)
+    $lm = Get-StateTime 'LastMonthlyAt'
+    if ($lm -and $lm -ge $nf.AddDays(-14)) { $nf = $nf.AddMonths(1) }
+    $nf
+}
+
+function Test-OnBattery {
+    try {
+        $b = @(Get-CimInstance Win32_Battery -OperationTimeoutSec 15 -ErrorAction Stop)
+        if (-not $b.Count) { return $false }
+        return (@($b | Where-Object { $_.BatteryStatus -eq 2 }).Count -eq 0)
+    } catch { return $false }
+}
+
+function Test-PcBusy {
+    # average CPU over ~20 seconds; above 50% means someone is working, so a heavy step waits
+    $samples = @()
+    for ($i = 0; $i -lt 4; $i++) {
+        try { $samples += [double](@(Get-CimInstance Win32_Processor -OperationTimeoutSec 10 -ErrorAction Stop | Measure-Object LoadPercentage -Average).Average) } catch { }
+        if ($i -lt 3) { Start-Sleep -Seconds 5 }
+    }
+    if (-not $samples.Count) { return $false }
+    return (($samples | Measure-Object -Average).Average -gt 50)
+}
+
+function Set-UpkeepMark([string]$key, [string]$status) {
+    $State.$key = "$status|$((Get-Date).ToString('s'))"
+    Save-Progress
+}
+
+function Get-UpkeepMark([string]$key) {
+    # returns @{ Status; At } or $null
+    $v = [string]$State.$key
+    if (-not $v -or $v -notmatch '^(OK|WARN|FAIL|SKIP)\|(.+)$') { return $null }
+    $t = [datetime]::MinValue
+    if (-not [datetime]::TryParse($Matches[2], [ref]$t)) { return $null }
+    @{ Status = $Matches[1]; At = $t }
+}
+
+function Run-Upkeep {
+    $now = Get-Date
+    $cs = Get-StateTime 'MCycleStart'
+    if (-not $cs) {
+        if (-not (Test-MonthlyDue)) { Write-Output "Monthly tune-up not due (next $((Get-NextMonthlyDate).ToString('MMM d')))"; return }
+        $State.MCycleStart = $now.ToString('s')
+        foreach ($k in @($UpkeepSteps.Keys) + 'M_ScanStart', 'M_ScanTries') { $State.$k = '' }
+        Save-Progress
+        $cs = $now
+        $first = -not $State.OnboardDoneAt
+        Log-Event 1000 Information "Bliss $(if ($first) { 'day-one' } else { 'monthly' }) tune-up started on $env:COMPUTERNAME"
+    }
+    $late = ($now - $cs).TotalHours -ge 48
+
+    # light steps: any time, a few seconds each
+    if (-not (Get-UpkeepMark 'M_Restore')) {
+        Step 'Restore point' { New-BlissRestorePoint 'before monthly tune-up' }
+        Set-UpkeepMark 'M_Restore' $Results[$Results.Count - 1].Status
+    }
+    if (-not (Get-UpkeepMark 'M_Drive')) {
+        Step 'Drive health' { Test-DriveHealth }
+        Set-UpkeepMark 'M_Drive' $Results[$Results.Count - 1].Status
+    }
+
+    # full scan already running? check whether it finished
+    if ((Get-UpkeepMark 'M_ScanStart') -and -not (Get-UpkeepMark 'M_Scan')) {
+        $ss = (Get-UpkeepMark 'M_ScanStart').At
+        $end = $null; try { $end = (Get-MpComputerStatus -ErrorAction Stop).FullScanEndTime } catch { }
+        if ($end -and $end -gt $ss) {
+            $Stats.Scans = [int]$Stats.Scans + 1
+            Set-UpkeepMark 'M_Scan' 'OK'
+            [void]$Results.Add([pscustomobject]@{ Step = 'Full virus scan'; Status = 'OK'; Detail = "Finished $($end.ToString('g'))" })
+            Write-Output ('[{0,-4}] {1,-30} {2}' -f 'OK', 'Full virus scan', "Finished $($end.ToString('g'))")
+        } elseif (($now - $ss).TotalHours -ge 24) {
+            $State.M_ScanStart = ''   # did not finish in a day (PC off / restarted) - start it again below
+            $State.M_ScanTries = [string]([int]('0' + $State.M_ScanTries) + 1)
+            Save-Progress
+        } else {
+            Write-Output 'Full virus scan still running (low priority)'
+        }
+    }
+
+    # heavy steps: one per run, only when it won't get in the way (or after 48 hours)
+    $pending = @('M_Repair', 'M_Cleanup', 'M_Scan' | Where-Object { -not (Get-UpkeepMark $_) })
+    if ($pending.Count -and -not ($pending[0] -eq 'M_Scan' -and (Get-UpkeepMark 'M_ScanStart'))) {
+        $wait = ''
+        if (-not $late) {
+            if (Test-OnBattery) { $wait = 'on battery' }
+            elseif (Test-PcBusy) { $wait = 'the computer is busy' }
+        }
+        if ($wait) {
+            Write-Output "Next tune-up step ($($UpkeepSteps[$pending[0]])) waits - $wait. Trying again in 30 minutes."
+        } else {
+            switch ($pending[0]) {
+                'M_Repair'  { Step 'System repair (DISM+SFC)' { Invoke-SystemRepair }; Set-UpkeepMark 'M_Repair' $Results[$Results.Count - 1].Status }
+                'M_Cleanup' { Step 'Disk cleanup' { Invoke-DiskCleanup }; Set-UpkeepMark 'M_Cleanup' $Results[$Results.Count - 1].Status }
+                'M_Scan' {
+                    if ([int]('0' + $State.M_ScanTries) -ge 3) {
+                        Set-UpkeepMark 'M_Scan' 'WARN'
+                        Write-Output '[WARN] Full virus scan                did not finish after 3 tries - check this PC'
+                        Log-Event 2000 Warning "Bliss full virus scan did not finish after 3 tries on $env:COMPUTERNAME"
+                    } else {
+                        Step 'Full scan' { Start-FullScan }
+                        $r = $Results[$Results.Count - 1]
+                        if ($r.Status -eq 'OK' -and $r.Detail -like 'Skipped*') { Set-UpkeepMark 'M_Scan' 'SKIP' }
+                        elseif ($r.Status -eq 'FAIL') { Set-UpkeepMark 'M_Scan' 'FAIL' }
+                        else { Set-UpkeepMark 'M_ScanStart' 'OK' }
+                    }
+                }
+            }
+        }
+    }
+
+    # all five done? close out the cycle
+    if (-not @($UpkeepSteps.Keys | Where-Object { -not (Get-UpkeepMark $_) }).Count) {
+        $State.LastMonthlyAt = (Get-Date).ToString('s')
+        $State.MCycleStart = ''
+        $State.DeferMonthlyUntil = ''
+        if (-not $State.OnboardDoneAt) { $State.OnboardDoneAt = (Get-Date).ToString('s') }
+        Save-Progress
+        $bad = @($UpkeepSteps.Keys | Where-Object { (Get-UpkeepMark $_).Status -in 'WARN', 'FAIL' } | ForEach-Object { $UpkeepSteps[$_] })
+        Log-Event 1000 Information "Bliss tune-up complete on $env:COMPUTERNAME$(if ($bad) { ' (check: ' + ($bad -join ', ') + ')' })"
+        Write-Output "Tune-up complete - all 5 steps done$(if ($bad) { ' (needs a look: ' + ($bad -join ', ') + ')' })"
+    }
+    try { [void](Write-ProtectionPage) } catch { }
+}
+
 # ================================================================ MAIN
 
 $tierCfg = Cfg 'Tier' '1'
@@ -3416,6 +3768,7 @@ switch ($Task) {
     'Daily'   { Run-Setup; if ($script:TrialRemoveNow) { Invoke-TrialRemoval; try { Stop-Transcript | Out-Null } catch { }; exit 0 }; Run-Daily }
     'Weekly'  { Run-Weekly }
     'Monthly' { Run-Monthly }
+    'Upkeep'  { Run-Upkeep }
     'Report'  { Step 'Health check' { Test-Health }; Step 'Monthly report' { New-BlissReport $Stats.Month } }
     'Quick'   { Run-Setup; Run-Daily; Run-Weekly; Step 'Monthly report' { New-BlissReport $Stats.Month } }
     'All'     { Run-Setup; Run-Daily; Run-Weekly; Run-Monthly; Step 'Monthly report' { New-BlissReport $Stats.Month } }
@@ -3455,23 +3808,41 @@ switch ($Task) {
     'Tray'    { Step 'Tray icon' { Start-Tray }; Step 'Tray status file' { Write-StatusFile } }
     'Apps'    { Step 'Program blocks' { $r = Set-AppBlocks; Stop-BlockedNow; $r } }
     'Uninstall' { Invoke-Uninstall }
+    'LevelWatch'  { Step 'Level agent check' { Invoke-LevelWatch } }
+    'RepairLevel' { Step 'Repair connection' { Invoke-RepairLevel } }
+    'CancelTalk'  { Step 'Talk to us alert' { Invoke-CancelTalk } }
+    'RemoveRequest' {
+        Step 'Removal request' { Invoke-RemoveRequest }
+        if ($script:RemovedNow) { try { Stop-Transcript | Out-Null } catch { }; exit 0 }   # trial removed itself
+        if ($script:PlanRemoveNow) { Invoke-PlanRemoval; try { Stop-Transcript | Out-Null } catch { }; exit 0 }
+    }
+    'Ended' {
+        # started by the Level loader when the PC has the BLISS-ENDED tag (it wrote plan-ended.flag first)
+        Step 'Plan ended' { Update-BillingState }
+        if ($script:PlanRemoveNow) { Invoke-PlanRemoval; try { Stop-Transcript | Out-Null } catch { }; exit 0 }
+        Step 'Tray icon' { Start-Tray }
+    }
     'Auto' {
         $now  = Get-Date
         $cur  = $now.ToString('yyyy-MM')
         $prev = $now.AddMonths(-1).ToString('yyyy-MM')
         $firstRun = -not $State.Onboarded
         $fullOnboard = (Cfg 'FullOnboarding' '0') -eq '1'
-        if ($firstRun -and $fullOnboard) { Write-Output 'First run on this PC: full onboarding maintenance (daily + weekly + monthly).' }
+        if ($firstRun -and $fullOnboard) { Write-Output 'First run on this PC: full onboarding maintenance (daily + weekly).' }
         if ($firstRun -and -not $fullOnboard) {
-            # quick start: weekly + monthly wait for their normal schedule
+            # quick start: weekly waits for Monday (the monthly tune-up already covers a restore point + scan)
             $State.DeferWeeklyUntil  = $now.Date.AddDays(7 - (([int]$now.DayOfWeek + 6) % 7)).ToString('s')
-            $State.DeferMonthlyUntil = (Get-Date -Year $now.Year -Month $now.Month -Day 1).Date.AddMonths(1).ToString('s')
         }
 
         Run-Setup
         if ($script:TrialRemoveNow) {
             # walk-in trial over, not converted, no Level agent: remove Bliss the same way Bliss-Uninstall does
             Invoke-TrialRemoval
+            try { Stop-Transcript | Out-Null } catch { }
+            exit 0
+        }
+        if ($script:PlanRemoveNow) {
+            Invoke-PlanRemoval
             try { Stop-Transcript | Out-Null } catch { }
             exit 0
         }
@@ -3487,10 +3858,7 @@ switch ($Task) {
         $lw = Get-StateTime 'LastWeeklyAt'
         $dw = Get-StateTime 'DeferWeeklyUntil'
         if ((-not $lw -or $lw -lt $weekStart) -and -not ($dw -and $now -lt $dw)) { Run-Weekly }
-        # Monthly: first run on or after the 1st
-        $lm = Get-StateTime 'LastMonthlyAt'
-        $dm = Get-StateTime 'DeferMonthlyUntil'
-        if ((-not $lm -or $lm.ToString('yyyy-MM') -ne $cur) -and -not ($dm -and $now -lt $dm)) { Run-Monthly }
+        # Monthly tune-up: handled gently by the 'SWAT PC Bliss Upkeep' task (see Run-Upkeep)
         # Onboarding: build this month's report right away
         if ($firstRun) {
             Step 'Onboarding report' { New-BlissReport $Stats.Month }
@@ -3499,6 +3867,12 @@ switch ($Task) {
     }
 }
 
+$quiet = ($Task -in 'LevelWatch', 'CancelTalk') -or ($Task -eq 'Upkeep' -and $Results.Count -eq 0)
+if ($quiet) {
+    $State | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
+    $bad = @($Results | Where-Object { $_.Status -ne 'OK' -or $_.Detail -like 'WARN*' })
+    if ($bad.Count) { exit 1001 } else { exit 0 }
+}
 if ($Task -notin 'Uninstall', 'NetFix', 'FixPrinter', 'FixSound', 'FixUpdates', 'Checkup') {
     $Stats.Runs = [int]$Stats.Runs + 1
     Save-Stats $Stats
@@ -3749,6 +4123,71 @@ function Show-TrialLocked([string]$feature, [int]$need) {
     }
 }
 
+# ------------------------------------------------------------ account, repair, removal (3.10.0)
+function Get-PortalLink { $u = C 'BillingPortalUrl' ''; if (Test-PublicLink $u) { $u } else { '' } }
+function Start-SysTask([string]$name) {
+    $code = 1
+    try { $p = Start-Process schtasks.exe -ArgumentList "/run /tn `"$name`"" -WindowStyle Hidden -Wait -PassThru; $code = $p.ExitCode } catch { }
+    $code -eq 0
+}
+function Open-MyAccount {
+    $u = Get-PortalLink
+    if ($u) { Open-Target $u; return }
+    [void](Show-Dialog 'Your account' "To change your plan or payment method, call $(Company) at $(Phone).")
+}
+function Show-RepairConnection {
+    # hidden on purpose (one click on the version number): repairs Level, never starts a support session
+    if (Is-Trial) { [void](Show-Dialog "$(Brand)" "Version $(C 'Version' '')"); return }
+    $r = Show-Dialog 'Repair connection' "This repairs the background connection $(Company) uses to look after this computer. It does not start a support session." @('Repair', 'Cancel')
+    if ($r -ne 'Repair') { return }
+    if (Start-SysTask 'SWAT PC Bliss Repair Connection') { Show-Toast 'Repairing the connection - this takes a minute or two.' 'info' }
+    else { [void](Show-Dialog "Couldn't start the repair" "Please call $(Company) at $(Phone).") }
+}
+function Test-RemovalRequested { Test-Path (Join-Path $env:ProgramData 'SWATPC\removal-request.json') }
+function Show-RemoveFlow {
+    $co = Company; $ph = Phone
+    if (Is-Trial) {
+        $r = Show-Dialog 'End your free trial?' "This removes $(Brand) from your computer now. Windows' built-in antivirus stays on.`n`nIf you change your mind later, just call $co at $ph." @('Keep my trial', 'Remove') 'warn'
+        if ($r -ne 'Remove') { return }
+        if (Start-SysTask 'SWAT PC Bliss Remove') { Show-Toast "Removing $(Brand) - this takes about a minute. Thanks for trying it!" 'info' }
+        else { [void](Show-Dialog "Couldn't remove it" "Please call $co at $ph and we'll take care of it.") }
+        return
+    }
+    if (Test-RemovalRequested) {
+        [void](Show-Dialog 'Removal already requested' "We got your request. Removal finishes once your plan is canceled in My account - usually within the hour.`n`nQuestions? Call $co at $ph.")
+        return
+    }
+    $tier = Get-Tier
+    $portal = Get-PortalLink
+    $btns = @('Talk to us')
+    if ($tier -ge 2 -and $portal) { $btns += 'Switch to a lower plan' }
+    $btns += 'Continue'
+    $msg = "Once it's removed, this computer no longer gets:`n- Daily security check-ups and Windows updates`n- Scam website and scam program blocking`n- Monthly tune-ups and drive health checks`n`nIf something isn't working for you, we'd like the chance to fix it."
+    $r = Show-Dialog "Before you remove $(Brand)" $msg $btns
+    switch ($r) {
+        'Talk to us' {
+            [void](Start-SysTask 'SWAT PC Bliss Talk To Us')
+            if ($tier -ge 2 -and (C 'ChatUrl') -and (Is-Open)) { Open-Chat -NoPrompt } else { Show-Call }
+            return
+        }
+        'Switch to a lower plan' { Open-Target $portal; return }
+        'Continue' { }
+        default { return }
+    }
+    $btns = @('Keep Bliss')
+    if ($portal) { $btns += 'Open My account' }
+    $btns += 'Request removal'
+    $r = Show-Dialog "Remove $(Brand)?" "First, cancel your plan in My account. Removal finishes once your plan is canceled, usually within the hour.`n`nIf you ever want protection back, just call us - it takes a few minutes to set back up." $btns 'warn'
+    switch ($r) {
+        'Open My account' { Open-Target $portal }
+        'Request removal' {
+            if (Start-SysTask 'SWAT PC Bliss Remove') {
+                [void](Show-Dialog 'Request sent' "Thanks - we've got your request. Once your plan is canceled in My account, $(Brand) removes itself, usually within the hour.$(if ($portal) { "`n`nHaven't canceled yet? Open My account any time from this panel." })")
+            } else { [void](Show-Dialog "Couldn't send the request" "Please call $co at $ph and we'll take care of it.") }
+        }
+    }
+}
+
 function Open-Chat([switch]$NoPrompt) {
     $url = C 'ChatUrl' ''
     if (-not $url) { return }
@@ -3952,6 +4391,9 @@ function Invoke-Key([string]$k) {
         'netfix' { $script:panel.Hide(); Start-NetFix }
         'fixes'  { $script:panel.Hide(); Show-Assistant }
         'assist' { $script:panel.Hide(); Show-Assistant }
+        'ver'     { $script:panel.Hide(); Show-RepairConnection }
+        'account' { $script:panel.Hide(); Open-MyAccount }
+        'remove'  { $script:panel.Hide(); Show-RemoveFlow }
     }
 }
 
@@ -3998,7 +4440,7 @@ if ($nTiles % 2) { $nTiles-- }
 $avail = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea.Height - 24
 function Get-PanelEst([int]$lvl, [int]$n) {
     $rows = [math]::Ceiling($n / 2)
-    $h = 66 + 88 + 18 + $rows * 56 + 2 + 52 + 18 + 86 + 64 + 40 + 58 + 40
+    $h = 66 + 88 + 18 + $rows * 56 + 2 + 52 + 18 + 86 + 64 + 40 + 58 + 40 + 24
     if ($lvl -ge 1) { $h -= 54 }
     if ($lvl -ge 2) { $h -= 8 * $rows + 12 }
     if ($lvl -ge 3) { $h -= 50 }
@@ -4010,7 +4452,7 @@ while ($script:compact -lt 4 -and (Get-PanelEst $script:compact $nTiles) -gt $av
 
 # ---- header
 [void](L (Company) (Font 'Segoe UI Semibold' 14) $script:Ink 16 12)
-$script:hdrSub = L '' (Font 'Segoe UI' 8.5) $script:Muted 18 40
+$script:hdrSub = L '' (Font 'Segoe UI' 8.5) $script:Muted 18 40 0 0 'ver'
 $script:upChip = L "$([char]0x2191) Upgrade" (Font 'Segoe UI Semibold' 8.5) $script:Violet 0 40 0 0 'up'
 [void](L ([string][char]0xE711) (Font 'Segoe MDL2 Assets' 10) $script:Muted ($W - 34) 16 0 0 'close')
 
@@ -4147,6 +4589,10 @@ $script:webLink = L (($site -replace '^https?://', '') -replace '^www\.', '' -re
 $script:webLink.Visible = [bool]$site
 $script:codeLink = L 'Have a session code?' (Font 'Segoe UI' 8.5) $script:Muted 0 $y 0 0 'code'
 $script:codeLink.Left = $W - $M - 2 - $script:codeLink.PreferredWidth
+$y += 24
+$script:acctLink = L 'My account' (Font 'Segoe UI Semibold' 8.5) $script:Blue ($M + 2) $y 0 0 'account'
+$script:removeLink = L 'Remove Bliss' (Font 'Segoe UI' 8.5) $script:Dim 0 $y 0 0 'remove'
+$script:removeLink.Left = $W - $M - 2 - $script:removeLink.PreferredWidth
 $P.ClientSize = New-Object System.Drawing.Size($W, ($y + 30))
 Set-Rounded $P 16
 Update-PanelBg -Force
@@ -4169,6 +4615,9 @@ function Update-Panel {
         $tl = Get-TrialDaysLeft
         $script:hdrSub.Text = "$(C 'PlanName' 'Bliss') free trial$($script:Dot)$(if ($tl -gt 1) { "$tl days left" } elseif ($tl -eq 1) { '1 day left' } elseif ($tl -eq 0) { 'ended' } else { "v$(C 'Version' '')" })"
     }
+    $script:acctLink.Visible = (-not (Is-Trial)) -and [bool](Get-PortalLink)
+    $script:removeLink.Text = if (Is-Trial) { 'End trial and remove' } else { 'Remove Bliss' }
+    $script:removeLink.Left = $script:W - $script:M - 2 - $script:removeLink.PreferredWidth
     $script:upChip.Visible = ($tier -lt 2) -or (Is-Trial)
     $script:upChip.Left = $script:hdrSub.Left + $script:hdrSub.PreferredWidth + 6
 
@@ -4207,6 +4656,7 @@ function Update-Panel {
             $txt = if ($days -le 0) { "Today $($when.ToString('h:mm tt'))" } elseif ($days -eq 1) { 'Yesterday' } else { "$days days ago" }
             Set-Check $script:checks['tune'] $(if ($days -le 2) { 0 } else { 1 }) $txt
         } else { Set-Check $script:checks['tune'] -1 'Scheduled' }
+        if ($s.TuneupActive) { $td = 0; [void][int]::TryParse([string]$s.TuneupDone, [ref]$td); Set-Check $script:checks['tune'] 0 "Tune-up $td of 5" }
         if ($s.Health -eq 'Red' -and $st.State -eq 0) { $script:cardTitle.Text = "Protected - we're on it"; $script:cardTitle.ForeColor = $script:Amber }
         elseif ($s.Health -eq 'Amber' -and $st.State -eq 0) { $script:cardSub.Text = "$($st.Text) A few items need attention." }
     } else {
@@ -4220,7 +4670,7 @@ function Update-Panel {
         $script:cardTitle.Text = 'Needs attention'
         $script:cardTitle.ForeColor = $(if ($att -ge 2) { $script:Red } else { $script:Amber })
         $script:cardIcon.Image = $script:shieldImg[$att]
-        $script:cardSub.Text = if ([string]$bn.Mode -eq 'billing') { 'Payment needs attention - your protection is still on. Click here to update.' } elseif ([string]$bn.Mode -eq 'trial-expired') { 'Your free trial has ended - your protection is still on for now. Click here to sign up.' } else { 'Your free trial ends soon - your protection is still on. Click here to sign up.' }
+        $script:cardSub.Text = if ([string]$bn.Mode -eq 'billing') { 'Payment needs attention - your protection is still on. Click here to update.' } elseif ([string]$bn.Mode -eq 'trial-expired') { 'Your free trial has ended - your protection is still on for now. Click here to sign up.' } elseif ([string]$bn.Mode -eq 'plan-ended') { "Your plan has ended - call $(Phone) to keep your protection." } else { 'Your free trial ends soon - your protection is still on. Click here to sign up.' }
     }
 
     # help tiles + their details
@@ -4964,7 +5414,8 @@ function Get-BillingNotice {
     $mode = [string]$n.Mode
     if ($mode -eq 'billing' -and (C 'Billing' '0') -ne '1') { return $null }   # tag removed: stop at once
     if ($mode -like 'trial-*' -and -not (Is-Trial)) { return $null }          # converted / not a trial
-    if ($mode -notin 'billing', 'trial-ending', 'trial-expired') { return $null }
+    if ($mode -eq 'plan-ended' -and (Is-Trial)) { return $null }
+    if ($mode -notin 'billing', 'trial-ending', 'trial-expired', 'plan-ended') { return $null }
     $n
 }
 
@@ -5008,6 +5459,14 @@ function Get-BillingText($n) {
                 Title  = "Your free $co trial ends $when"
                 Body   = "We hope $(C 'PlanName' 'Bliss') has been keeping your computer safe and running smoothly. To keep your protection, sign up for $planName - monthly, no contract.`n`n" + $(if ($hasUrl) { "Click Sign up below, or $call." } else { "Just $call and we'll set it up." })
                 Button = 'Sign up'
+            }
+        }
+        'plan-ended' {
+            $rd = ''; try { if ($n.RemoveDate) { $rd = ([datetime][string]$n.RemoveDate).ToString('MMMM d') } } catch { }
+            @{
+                Title  = "Your $co plan has ended"
+                Body   = "Your $co protection plan has ended, so $(C 'PlanName' 'Bliss') will be removed from this computer$(if ($rd) { " on $rd" }). Windows' built-in antivirus stays on.`n`nWant to keep your protection? Please $call - it only takes a few minutes."
+                Button = 'OK'
             }
         }
         'trial-expired' {
@@ -5123,6 +5582,7 @@ function Get-BillingAttention {
     if (-not $n) { return 0 }
     switch ([string]$n.Mode) {
         'trial-expired' { return 2 }
+        'plan-ended'    { return 2 }
         'trial-ending'  { return 1 }
         'billing' {
             $every = 7; [void][int]::TryParse([string]$n.IntervalDays, [ref]$every)
@@ -5482,6 +5942,11 @@ function New-ShieldBitmap([int]$size, [System.Drawing.Color]$fill, [bool]$check)
 # Returns the text of the button clicked (or $null if closed with Esc)
 function Show-Dialog([string]$title, [string]$message, [string[]]$buttons = @('OK'), [string]$tone = 'info') {
     $W = 420; $pad = 24
+    # widen for long / many buttons so they never run off the left edge
+    $bf = Font 'Segoe UI Semibold' 9.5
+    $need = 2 * $pad + 10 * [math]::Max(0, $buttons.Count - 1)
+    foreach ($bt in $buttons) { $need += [math]::Max(96, [System.Windows.Forms.TextRenderer]::MeasureText($bt, $bf).Width + 36) }
+    $W = [math]::Max($W, $need)
     $accent = $script:Blue
     if ($tone -eq 'danger') { $accent = Hex '#EF4444' } elseif ($tone -eq 'warn') { $accent = Hex '#F59E0B' }
 
@@ -5639,6 +6104,7 @@ $CfgLines = @(
     "TrialNoticeDays=$TrialNoticeDays"
     "TrialNoticeEveryDays=$TrialNoticeEveryDays"
     "TrialGraceDays=$TrialGraceDays"
+    "EndedGraceDays=$EndedGraceDays"
 )
 
 # Fingerprint = version + code + settings. Same fingerprint = already up to date.
@@ -5672,6 +6138,16 @@ try {
 
     Set-Content -Path $Engine -Value $EngineCode -Encoding UTF8
     Write-Output "  Bliss.ps1 written"
+
+    # Level install key for the Level watchdog / Repair connection. Comes ONLY from Brent's private loader or
+    # counter installer (environment), never from this file. Kept where only SYSTEM + Administrators can read it.
+    if ($env:BLISS_LEVELKEY -match '^[A-Za-z0-9]{12,64}$') {
+        $pk = Join-Path $env:ProgramData 'SWATPC\private'
+        New-Item -ItemType Directory -Path $pk -Force | Out-Null
+        icacls $pk /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+        Set-Content -Path (Join-Path $pk 'level.key') -Value $env:BLISS_LEVELKEY -Encoding ASCII
+        Write-Output "  Level reconnect key stored (SYSTEM + Administrators only)"
+    }
 
     if (Test-Path $Exe) { Remove-Item $Exe -Force -ErrorAction SilentlyContinue }
     Set-Content -Path (Join-Path $Dir 'SWATPC-Tray.ps1') -Value $TrayCode -Encoding UTF8
@@ -5734,9 +6210,36 @@ try {
                   -ExecutionTimeLimit (New-TimeSpan -Minutes 6) -MultipleInstances IgnoreNew
         Register-ScheduledTask -TaskName $tn -Action $xAct -Settings $xSet -Principal $pri -Force | Out-Null
     }
+    # Tray buttons (3.10.0): Repair connection, Remove Bliss / End trial, Talk to us - SYSTEM runs them, users may only start them
+    $clientTasks = [ordered]@{ 'SWAT PC Bliss Repair Connection' = 'RepairLevel'; 'SWAT PC Bliss Remove' = 'RemoveRequest'; 'SWAT PC Bliss Talk To Us' = 'CancelTalk' }
+    foreach ($tn in $clientTasks.Keys) {
+        $xAct = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" `
+                  -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Engine`" -Task $($clientTasks[$tn])"
+        $xSet = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+                  -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
+        Register-ScheduledTask -TaskName $tn -Action $xAct -Settings $xSet -Principal $pri -Force | Out-Null
+    }
+    # Monthly tune-up, done gently: every 30 minutes + after startup it does at most one heavy step, at low priority,
+    # waiting while the PC is busy or on battery (goes ahead after 48 hours). First run a few minutes after install.
+    $uAct = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" `
+              -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Engine`" -Task Upkeep"
+    $uT1 = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) -RepetitionInterval (New-TimeSpan -Minutes 30)
+    $uT2 = New-ScheduledTaskTrigger -AtStartup; $uT2.Delay = 'PT10M'
+    $uSet = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+              -ExecutionTimeLimit (New-TimeSpan -Hours 4) -Priority 7 -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName 'SWAT PC Bliss Upkeep' -Action $uAct -Trigger $uT1, $uT2 -Settings $uSet -Principal $pri -Force | Out-Null
+    # Level watchdog: every 10 minutes (a second when all is well)
+    $wAct = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" `
+              -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Engine`" -Task LevelWatch"
+    $wT = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Minutes 10)
+    $wSet = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+              -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew
+    Register-ScheduledTask -TaskName 'SWAT PC Bliss Level Watch' -Action $wAct -Trigger $wT -Settings $wSet -Principal $pri -Force | Out-Null
+    Write-Output "  Monthly tune-up (gentle, every 30 min), Level watchdog (every 10 min) and tray button tasks registered"
+
     $sch = New-Object -ComObject Schedule.Service
     $sch.Connect()
-    foreach ($tn in @('SWAT PC Bliss Net Fix', 'SWAT PC Bliss Net Check') + @($fixTasks.Keys)) {
+    foreach ($tn in @('SWAT PC Bliss Net Fix', 'SWAT PC Bliss Net Check') + @($fixTasks.Keys) + @($clientTasks.Keys)) {
         $sch.GetFolder('\').GetTask($tn).SetSecurityDescriptor('D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;GRGX;;;AU)', 0)
     }
     Write-Output "  Internet filter check (every 5 min), Internet quick fix + help assistant fix tasks registered"
@@ -5754,6 +6257,6 @@ Write-Output "Running first-time setup..."
 $code = $LASTEXITCODE
 Write-Output ""
 Start-ScheduledTask -TaskName 'SWAT PC Bliss'
-if ($IsUpdate) { Write-Output "Updated. Today's daily check started in the background." } else { Write-Output "Onboarding maintenance started in the background (daily + weekly + monthly, about 30-60 minutes)." }
+if ($IsUpdate) { Write-Output "Updated. Today's daily check started in the background." } else { Write-Output "First check-up started now. The monthly tune-up (restore point, drive health, Windows repair, cleanup, full scan) starts in a few minutes, one gentle step at a time." }
 Write-Output "The report and protection page fill in when it finishes. Log: C:\ProgramData\SWATPC\logs"
 exit $code
