@@ -9,9 +9,10 @@
 #   [shortcuts]   desktop / Start menu shortcut names to delete (* = anything)
 # Sources: Malwarebytes / ThreatDown PUP detections (malwarebytes.com/blog/detections, threatdown.com/threat-detections),
 #          tech-support-scam reports (Bitdefender, Push Security, urlscan.io), SWAT PC bench finds.
-# Last reviewed: 2026-12-17 (added Blazer, OneBrowser updater, Ace updater - found on a client PC)
+# Last reviewed: 2026-12-19 (added fake PDF / productivity apps from the TamperedChef / EvilAI infostealer campaign -
+#   found on a client PC: "PDF Editor" in the user folder. Sources: Sophos, Truesec, CyberProof reports)
 # Bump the version on every change (date, plus .2 .3 for more than one change in a day).
-Version: 2026.12.17
+Version: 2026.12.19
 
 [scam-tools]
 AnyDesk.exe | AnyDesk
@@ -45,6 +46,8 @@ OneBrowser.exe | OneBrowser
 wavebrowser.exe | Wave Browser
 SWUpdater.exe | Wave Browser updater
 OneStart.exe | OneStart
+PDF Editor.exe | Fake PDF Editor (AppSuite / TamperedChef)
+PDFEditorSetup.exe | Fake PDF Editor installer
 
 [folders]
 OneLaunch
@@ -61,6 +64,12 @@ Blazer
 OneBUpdate
 AceUpdater
 EPISoftware
+PDFEditor
+PDF Editor
+AppSuites
+AppSuite
+CrystalPDF
+ManualFinder
 
 [program-files]
 Wavesor Software
@@ -100,6 +109,25 @@ PC HelpSoft*
 PCHelpSoft*
 ConvertMate*
 Calendaromatic*
+AppSuite*
+AppSuites*
+PDF Editor
+CrystalPDF*
+Crystal PDF*
+PDF-Ezy*
+PDFPrime*
+RocketPDFPro*
+ManualzPDF*
+ManualReaderPro*
+Manual Finder*
+ManualFinder*
+DocuFlex*
+RapiDoc*
+OneZip*
+Easy2Convert*
+JustAskJacky*
+GoCookMate*
+Recipe Lister*
 
 [shortcuts]
 OneLaunch*
@@ -114,3 +142,22 @@ Ace Browser*
 EpiBrowser*
 Adapt Browser*
 Pulse Browser*
+AppSuite*
+AppSuites*
+PDF Editor
+CrystalPDF*
+Crystal PDF*
+PDF-Ezy*
+PDFPrime*
+RocketPDFPro*
+ManualzPDF*
+ManualReaderPro*
+Manual Finder*
+ManualFinder*
+DocuFlex*
+RapiDoc*
+OneZip*
+Easy2Convert*
+JustAskJacky*
+GoCookMate*
+Recipe Lister*

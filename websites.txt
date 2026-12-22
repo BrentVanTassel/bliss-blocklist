@@ -9,11 +9,17 @@
 #                  Source: https://github.com/hagezi/dns-blocklists (GPL-3.0, see LICENSE-hagezi.txt)
 #                  Source version: 2026.1210.2246.06 (10 Dec 2026 22:46 UTC)
 # Bump the version on every change (date, plus .2 .3 for more than one change in a day).
-Version: 2026.12.10
+Version: 2026.12.19
 
 [allow]
 
 [block]
+# 2026-12-19 fake PDF editor download sites (TamperedChef / EvilAI infostealer - Sophos, Truesec, CyberProof)
+pdfmeta.com
+pdfartisan.com
+pdfreplace.com
+pdfadmin.com
+appsuites.ai
 
 [hagezi-fake]
 webtrader.aeratiqos.com
