@@ -9,7 +9,7 @@
 #                  Source: https://github.com/hagezi/dns-blocklists (GPL-3.0, see LICENSE-hagezi.txt)
 #                  Source version: 2026.1210.2246.06 (10 Dec 2026 22:46 UTC)
 # Bump the version on every change (date, plus .2 .3 for more than one change in a day).
-Version: 2026.12.19
+Version: 2026.12.23
 
 [allow]
 
@@ -20,6 +20,24 @@ pdfartisan.com
 pdfreplace.com
 pdfadmin.com
 appsuites.ai
+
+# 2026-12-23 more fake PDF converter download / update sites (TamperedChef, after a client PC download - Rewterz, Truesec, Sysdream IOCs)
+click4pdf.com
+convertpdfplus.com
+itpdf.com
+smartmanualspdf.com
+businesspdf.com
+smarteasypdf.com
+apdft.online
+download02.apdft.online
+masterlifemastermind.net
+download04.masterlifemastermind.net
+transmitcdnzion.com
+advancedtransmitart.net
+proonestarthub.com
+onestartbrowser.com
+vault.appsuites.ai
+pdf-tool.appsuites.ai
 
 [hagezi-fake]
 webtrader.aeratiqos.com

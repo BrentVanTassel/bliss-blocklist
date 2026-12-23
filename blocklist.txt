@@ -11,8 +11,10 @@
 #          tech-support-scam reports (Bitdefender, Push Security, urlscan.io), SWAT PC bench finds.
 # Last reviewed: 2026-12-19 (added fake PDF / productivity apps from the TamperedChef / EvilAI infostealer campaign -
 #   found on a client PC: "PDF Editor" in the user folder. Sources: Sophos, Truesec, CyberProof reports)
+#   2026-12-23: added fake PDF converters (PDFConvert / ConvertPDF / Click4PDF) after a client PC downloaded
+#   PDFConvertSetup_*.exe (Trojan:Win32/TamperedChef) and ConvertPDF_*.exe (Adware:Win32/OpenSUpdater). Source: Rewterz/Truesec IOCs
 # Bump the version on every change (date, plus .2 .3 for more than one change in a day).
-Version: 2026.12.19
+Version: 2026.12.23
 
 [scam-tools]
 AnyDesk.exe | AnyDesk
@@ -70,6 +72,10 @@ AppSuites
 AppSuite
 CrystalPDF
 ManualFinder
+PDFConvert
+ConvertPDF
+ConvertPDFPlus
+Click4PDF
 
 [program-files]
 Wavesor Software
@@ -128,6 +134,15 @@ Easy2Convert*
 JustAskJacky*
 GoCookMate*
 Recipe Lister*
+PDFConvert*
+PDF Convert Setup*
+ConvertPDF*
+Convert PDF Plus*
+ConvertPDFPlus*
+Click4PDF*
+SmartManualsPDF*
+SmartEasyPDF*
+BusinessPDF*
 
 [shortcuts]
 OneLaunch*
@@ -161,3 +176,12 @@ Easy2Convert*
 JustAskJacky*
 GoCookMate*
 Recipe Lister*
+PDFConvert*
+PDF Convert Setup*
+ConvertPDF*
+Convert PDF Plus*
+ConvertPDFPlus*
+Click4PDF*
+SmartManualsPDF*
+SmartEasyPDF*
+BusinessPDF*
