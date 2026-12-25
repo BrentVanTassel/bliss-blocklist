@@ -3692,7 +3692,7 @@ function Test-MemoryHealth {
             $State.MemTestQueuedAt = ''
         }
         Save-Progress
-        if ($score) { return "No memory problem suspected (score $score of $MemScoreLimit: $($signs -join '; '))" }
+        if ($score) { return "No memory problem suspected (score $score of $($MemScoreLimit): $($signs -join '; '))" }
         return 'No memory warning signs (30 days)'
     }
 
