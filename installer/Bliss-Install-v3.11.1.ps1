@@ -2185,7 +2185,7 @@ function Write-CloudHowPage {
         "<div class='tile'><h2>When it backs up</h2><ul><li><span class='k'>Every hour</span>, quietly in the background. You can keep working.</li><li>The first backup sends everything, so it can take a while. After that, only files that changed are sent, which takes seconds.</li><li>On a laptop, hourly backups wait until it's plugged in, so your battery isn't drained.</li><li>Just saved something important? Click <b>Back up now</b> on your dashboard or in the cloud window.</li></ul></div>" +
         "<div class='tile'><h2>What's included</h2><ul><li><span class='k'>Always:</span> Desktop, Documents, Pictures, browser bookmarks and favorites, contacts, and shared Public documents.</li><li><span class='k'>Your choice:</span> Music, Videos and Downloads. Turn each one on or off with its checkbox.</li><li>Programs and Windows itself aren't backed up; $(& $t $co) can reinstall those.</li></ul></div>" +
         "<div class='tile'><h2>How far back you can go</h2><ul><li>Every backup is kept for <span class='k'>30 days</span>, so a file deleted or changed by mistake in the last month can be brought back from almost any hour.</li><li>After that, one backup per month is kept for <span class='k'>6 months</span>.</li></ul></div>" +
-        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop. Nothing on your computer is overwritten.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
+        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file or folder</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>A whole folder comes back with everything inside it, just as it was on that day.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop. Nothing on your computer is overwritten.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
         "<div class='tile'><h2>When your storage is full</h2><ul><li>Your important files (Desktop, Documents, Pictures) always come first.</li><li>If space runs out, Downloads are left out first, then Videos, then Music, and the cloud icon turns yellow.</li><li>You can turn a folder off, or add more storage from <b>Upgrade storage</b>.</li></ul></div>" +
         "<div class='tile'><h2>Privacy</h2><ul><li>Your backup is encrypted on your computer before it's sent, and each computer has its own private backup.</li><li>$(& $t $co) keeps the key so we can restore files for you. No one else can read your backup.</li></ul></div>" +
         "<div class='tile'><h2>Turning it off, or deleting your backup</h2><ul><li><b>Turn off:</b> backups stop and your cloud copy is kept for 30 days in case you change your mind.</li><li><b>Delete my backup:</b> backups stop and your files are permanently deleted after <span class='k'>7 days</span>. You'll get a reminder 2 days before, and you can cancel any time until then.</li></ul></div>" +
@@ -2986,7 +2986,7 @@ function Write-ProtectionPage {
             $(if ($bcRaw.enabled -and $bcCap -gt 0) { "<div class='cbar'><i id='cloudBar' style='width:$bcPct%'></i></div>" }) +
             $(if ($bcChips) { "<div class='cfs'>$bcChips</div>" }) +
             "<div class='clinks'><a class='hist' href='$act/cloudopen' target='act'>$(if ($bcPend) { 'Cancel delete' } elseif ($bcRaw.enabled) { 'Manage backup' } else { 'Turn on backup' }) &#8250;</a>" +
-            $(if ($bcRaw.enabled) { "<a class='hist' href='$act/cloudfind' target='act'>Find a file &#8250;</a>" }) +
+            $(if ($bcRaw.enabled) { "<a class='hist' href='$act/cloudfind' target='act'>Find a file or folder &#8250;</a>" }) +
             "<a class='hist' href='Bliss Cloud - How it works.html'>How it works &#8250;</a></div></div>"
         $popMini = Mini 'g' 'Pop-up blocking' 'On'
     } else {
@@ -5937,7 +5937,7 @@ function Render-Cloud {
 
         # find a file + more room
         $half = [int](($IW - 10) / 2)
-        $fb = New-CloudButton $f 'Find a file' $M $y $half $true $true 38
+        $fb = New-CloudButton $f 'Find a file or folder' $M $y $half $true $true 38
         $fb.add_Click({ Show-CloudFind })
         $up = New-CloudButton $f 'Upgrade storage' ($M + $half + 10) $y $half $false $true 38
         $up.add_Click({
@@ -6033,11 +6033,11 @@ function Show-CloudFind {
     if ($script:cloudFind -and -not $script:cloudFind.IsDisposed) { $script:cloudFind.Activate(); return }
     $f = New-Object System.Windows.Forms.Form
     $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.BackColor = $script:Bg; $f.KeyPreview = $true; $f.ShowInTaskbar = $true
-    $f.Text = 'Bliss Cloud - Find a file'; $f.ClientSize = New-Object System.Drawing.Size(600, 470)
+    $f.Text = 'Bliss Cloud - Find a file or folder'; $f.ClientSize = New-Object System.Drawing.Size(600, 470)
     try { $ip = Join-Path $script:CloudRoot 'icons\cloud-ok.ico'; if (Test-Path $ip) { $f.Icon = New-Object System.Drawing.Icon($ip, 32, 32) } } catch { }
     Add-CloudDrag $f
-    $hd = New-Label $f 'Find a file' (Font 'Segoe UI Semibold' 14) $script:Ink 18 12; Add-CloudDrag $hd
-    [void](New-Label $f 'Type part of the name, like "tax" or ".pdf". Only your own files are searched.' (Font 'Segoe UI' 8.5) $script:Muted 20 42 520 18)
+    $hd = New-Label $f 'Find a file or folder' (Font 'Segoe UI Semibold' 14) $script:Ink 18 12; Add-CloudDrag $hd
+    [void](New-Label $f 'Type part of a file or folder name, like "tax", "vacation" or ".pdf". Only your own files are searched.' (Font 'Segoe UI' 8.5) $script:Muted 20 42 520 18)
     $x = New-Object System.Windows.Forms.Label
     $x.Text = [string][char]0x2715; $x.Font = Font 'Segoe UI Symbol' 11; $x.ForeColor = $script:Ink; $x.TextAlign = 'MiddleCenter'
     $x.SetBounds(554, 10, 34, 34); $x.Cursor = [System.Windows.Forms.Cursors]::Hand
@@ -6050,11 +6050,11 @@ function Show-CloudFind {
     $lv = New-Object System.Windows.Forms.ListView
     $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false; $lv.HideSelection = $false; $lv.HeaderStyle = 'Nonclickable'
     $lv.SetBounds(20, 112, 560, 270); $lv.BackColor = $script:Tile; $lv.ForeColor = $script:Ink; $lv.BorderStyle = 'None'; $lv.Font = Font 'Segoe UI' 9.5
-    [void]$lv.Columns.Add('File', 190); [void]$lv.Columns.Add('Saved', 150); [void]$lv.Columns.Add('Folder', 200)
+    [void]$lv.Columns.Add('Name', 180); [void]$lv.Columns.Add('Type', 56); [void]$lv.Columns.Add('Saved', 140); [void]$lv.Columns.Add('Location', 170)
     $f.Controls.Add($lv)
     $st = New-Label $f '' (Font 'Segoe UI' 9) $script:Muted 20 392 440 36
     $rb = New-CloudButton $f 'Restore' 474 392 106 $true $false 34
-    [void](New-Label $f 'Restored files go into a "Restored files" folder on your Desktop. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 438 560 18)
+    [void](New-Label $f 'Restored files and folders go into "Restored files" on your Desktop. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 438 560 18)
     $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; FindId = ''; RestoreId = '' }
     $doSearch = {
         $u = $script:cfUi; $t = $u.Q.Text.Trim()
@@ -6087,17 +6087,21 @@ function Show-CloudFind {
                 foreach ($r in @($a.results)) {
                     foreach ($v in @($r.versions)) {
                         $it = New-Object System.Windows.Forms.ListViewItem([string]$r.name)
-                        [void]$it.SubItems.Add(([datetime]$v.modified).ToString('MMM d, yyyy h:mm tt'))
+                        $isF = ([string]$r.type -eq 'dir')
+                        [void]$it.SubItems.Add($(if ($isF) { 'Folder' } else { 'File' }))
+                        [void]$it.SubItems.Add($(if ($isF) { 'as of ' + ([datetime]$v.modified).ToString('MMM d, h:mm tt') } else { ([datetime]$v.modified).ToString('MMM d, yyyy h:mm tt') }))
+                        if ($isF) { $it.ForeColor = Hex '#9CC9FF' }
                         [void]$it.SubItems.Add([string]$r.folder)
                         $it.Tag = [int]$v.n; [void]$u.List.Items.Add($it); $c++
                     }
                 }
                 $u.Status.ForeColor = $script:Muted
-                $u.Status.Text = if ($c) { "Found $(@($a.results).Count) file(s). Each line is a saved version - pick one and click Restore." } else { [string]$a.message }
+                $u.Status.Text = if ($c) { "Found $(@($a.results).Count) match(es). Each line is a saved version - pick one and click Restore. Folders come back with everything inside." } else { [string]$a.message }
             }
         }
         if ($u.RestoreId) {
             $a = Get-CloudAnswer 'restore'
+            if ($a -and [string]$a.id -eq $u.RestoreId -and $a.busy -and $a.message) { $u.Status.ForeColor = $script:Muted; $u.Status.Text = [string]$a.message }
             if ($a -and [string]$a.id -eq $u.RestoreId -and -not $a.busy) {
                 $u.RestoreId = ''
                 if ($a.ok) {
