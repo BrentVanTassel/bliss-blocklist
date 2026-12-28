@@ -5553,6 +5553,8 @@ function New-CloudButton($parent, [string]$text, [int]$x, [int]$y, [int]$w, [boo
 # crisp cloud artwork from the icon file (64 px layer, so it stays sharp when shown large)
 function Get-CloudIconImage([int]$lvl, [int]$px = 64) {
     $n = switch ($lvl) { -1 { 'off' } 1 { 'warn' } 2 { 'over' } default { 'ok' } }
+    $png = Join-Path $script:CloudRoot "icons\cloud-$n.png"
+    try { if (Test-Path $png) { $bytes = [IO.File]::ReadAllBytes($png); return [System.Drawing.Image]::FromStream((New-Object IO.MemoryStream(,$bytes))) } } catch { }
     $p = Join-Path $script:CloudRoot "icons\cloud-$n.ico"
     try { if (Test-Path $p) { return (New-Object System.Drawing.Icon($p, $px, $px)).ToBitmap() } } catch { }
     $null
@@ -5592,6 +5594,8 @@ function Update-CloudBg($f) {
         if ($t.Border) { $pen = New-Object System.Drawing.Pen($script:Border, 1); $g.DrawPath($pen, $path); $pen.Dispose() }
         $path.Dispose()
     }
+    $pen = New-Object System.Drawing.Pen((Hex '#2A3547'), 1); $g.SmoothingMode = 'None'
+    $g.DrawRectangle($pen, 0, 0, ($sz.Width - 1), ($sz.Height - 1)); $pen.Dispose()
     $g.Dispose()
     $old = $f.BackgroundImage; $f.BackgroundImage = $bmp; if ($old) { $old.Dispose() }
 }
@@ -5604,7 +5608,7 @@ function Render-Cloud {
     $f.SuspendLayout()
     foreach ($c in @($f.Controls)) { $f.Controls.Remove($c); $c.Dispose() }
     $script:cloudTiles = New-Object System.Collections.ArrayList
-    $W = 400; $M = 14; $IW = $W - 2 * $M; $TP = 14   # window width, margin, inner width, tile padding
+    $CW = 400; $M = 14; $IW = $CW - 2 * $M; $TP = 14   # window width, margin, inner width, tile padding
     $lvl = Get-CloudLevel $s
     $mf = Font 'Segoe UI' 9.5
     $grey = Hex '#C5CCD8'
@@ -5617,7 +5621,7 @@ function Render-Cloud {
     Add-CloudDrag $hdr; Add-CloudDrag $hs
     $x = New-Object System.Windows.Forms.Label
     $x.Text = [string][char]0x2715; $x.Font = Font 'Segoe UI Symbol' 11; $x.ForeColor = $script:Ink
-    $x.TextAlign = 'MiddleCenter'; $x.SetBounds(($W - 46), 10, 34, 34); $x.BackColor = $script:Bg
+    $x.TextAlign = 'MiddleCenter'; $x.SetBounds(($CW - 46), 10, 34, 34); $x.BackColor = $script:Bg
     $x.Cursor = [System.Windows.Forms.Cursors]::Hand
     $x.add_MouseEnter({ $this.BackColor = Hex '#C42B1C'; $this.ForeColor = $script:White })
     $x.add_MouseLeave({ $this.BackColor = $script:Bg; $this.ForeColor = $script:Ink })
@@ -5639,7 +5643,7 @@ function Render-Cloud {
         switch ([string]$s.state) {
             'running' { 'You can keep using your computer' }
             'error'   { 'The last backup did not finish' }
-            default   { $w = Get-CloudTime ([string]$s.lastSuccess); if ($w) { "Last backup: $w" } else { 'Backs up every hour' } }
+            default   { $when = Get-CloudTime ([string]$s.lastSuccess); if ($when) { "Last backup: $when" } else { 'Backs up every hour' } }
         }
     }
     $bw = 104
@@ -5780,9 +5784,10 @@ function Render-Cloud {
     $cl.Left = $M + $IW - $cl.PreferredWidth; $cl.Cursor = [System.Windows.Forms.Cursors]::Hand
     $cl.add_Click({ $this.FindForm().Close() })
     $y += 28
-    $f.ClientSize = New-Object System.Drawing.Size($W, $y)
+    $f.ClientSize = New-Object System.Drawing.Size($CW, $y)
+    $f.Region = $null
+    $script:cloudSize = $f.ClientSize
     Update-CloudBg $f
-    Set-Rounded $f 14
     $f.ResumeLayout()
     $script:cloudSig = "$($s.updated)|$($s.state)|$($s.enabled)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
 }
@@ -5811,6 +5816,10 @@ function Show-CloudWindow {
     })
     $script:cloudTimer.Start()
     $f.add_FormClosed({ if ($script:cloudTimer) { $script:cloudTimer.Stop(); $script:cloudTimer.Dispose(); $script:cloudTimer = $null }; $script:cloudWin = $null })
+    $f.add_Shown({
+        try { if ($script:cloudSize -and $this.ClientSize -ne $script:cloudSize) { $this.ClientSize = $script:cloudSize } } catch { }
+        try { [void](Set-WinCorners $this) } catch { }
+    })
     $f.Show()
     $f.Activate()
 }
