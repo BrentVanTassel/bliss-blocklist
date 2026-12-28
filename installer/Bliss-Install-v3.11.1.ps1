@@ -16,7 +16,7 @@
   Exit codes: 0 = OK, 1001 = warnings, 1002 = something failed
 #>
 
-$BlissVersion = "3.11.0"              # bump this whenever the scripts change
+$BlissVersion = "3.11.1"              # bump this whenever the scripts change
 
 # ======================= CONFIG =======================
 # Rollout gate: schedule this script hourly in Level. It waits while SentinelOne is installed,
@@ -5537,23 +5537,63 @@ function Show-CloudTerms {
     Set-Rounded $f 14
     [void]$f.ShowDialog(); $f.Dispose()
 }
-function New-CloudButton($parent, [string]$text, [int]$x, [int]$y, [int]$w, [bool]$primary, [bool]$enabled = $true) {
+function New-CloudButton($parent, [string]$text, [int]$x, [int]$y, [int]$w, [bool]$primary, [bool]$enabled = $true, [int]$h = 38) {
     $b = New-Object System.Windows.Forms.Button
     $b.Text = $text; $b.Font = Font 'Segoe UI Semibold' 9.5; $b.FlatStyle = 'Flat'
-    $b.SetBounds($x, $y, $w, 38)
+    $b.SetBounds($x, $y, $w, $h)
     $b.Cursor = [System.Windows.Forms.Cursors]::Hand
-    if ($primary) { $b.BackColor = $script:Blue; $b.ForeColor = $script:White; $b.FlatAppearance.BorderSize = 0 }
-    else { $b.BackColor = Hex '#1F2939'; $b.ForeColor = $script:Ink; $b.FlatAppearance.BorderColor = Hex '#2C374A'; $b.FlatAppearance.BorderSize = 1 }
+    $b.UseMnemonic = $false
+    if ($primary) { $b.BackColor = $script:Blue; $b.ForeColor = $script:White; $b.FlatAppearance.BorderSize = 0; $b.FlatAppearance.MouseOverBackColor = $script:BlueHover }
+    else { $b.BackColor = $script:Tile; $b.ForeColor = $script:Ink; $b.FlatAppearance.BorderColor = Hex '#2C374A'; $b.FlatAppearance.BorderSize = 1; $b.FlatAppearance.MouseOverBackColor = $script:TileHover }
     if (-not $enabled) { $b.Enabled = $false; $b.BackColor = Hex '#1F2939'; $b.ForeColor = $script:Muted }
-    $b.Region = New-Object System.Drawing.Region((Get-RoundPath $w 38 10))
+    $b.Region = New-Object System.Drawing.Region((Get-RoundPath $w $h 10))
     $parent.Controls.Add($b)
     $b
 }
-function Get-CloudIconImage([int]$lvl) {
+# crisp cloud artwork from the icon file (64 px layer, so it stays sharp when shown large)
+function Get-CloudIconImage([int]$lvl, [int]$px = 64) {
     $n = switch ($lvl) { -1 { 'off' } 1 { 'warn' } 2 { 'over' } default { 'ok' } }
     $p = Join-Path $script:CloudRoot "icons\cloud-$n.ico"
-    try { if (Test-Path $p) { return (New-Object System.Drawing.Icon($p, 48, 48)).ToBitmap() } } catch { }
+    try { if (Test-Path $p) { return (New-Object System.Drawing.Icon($p, $px, $px)).ToBitmap() } } catch { }
     $null
+}
+# drag the window by its empty areas and header (it has no Windows title bar)
+function Add-CloudDrag($ctl) {
+    $ctl.add_MouseDown({
+        if ($_.Button -eq 'Left') {
+            $f = $this.FindForm(); if (-not $f) { $f = $this }
+            $c = [System.Windows.Forms.Cursor]::Position
+            $script:cloudDrag = New-Object System.Drawing.Point(($c.X - $f.Left), ($c.Y - $f.Top))
+        }
+    })
+    $ctl.add_MouseMove({
+        if ($script:cloudDrag -and [System.Windows.Forms.Control]::MouseButtons -eq 'Left') {
+            $f = $this.FindForm(); if (-not $f) { $f = $this }
+            $c = [System.Windows.Forms.Cursor]::Position
+            $f.Location = New-Object System.Drawing.Point(($c.X - $script:cloudDrag.X), ($c.Y - $script:cloudDrag.Y))
+        }
+    })
+    $ctl.add_MouseUp({ $script:cloudDrag = $null })
+}
+# tiles are painted once into the window background (same look as the Bliss panel)
+function Add-CloudTile([int]$x, [int]$y, [int]$w, [int]$h, $fill = $script:Tile, [bool]$border = $true) {
+    [void]$script:cloudTiles.Add(@{ Rect = (New-Object System.Drawing.Rectangle($x, $y, $w, $h)); Fill = $fill; Border = $border })
+}
+function Update-CloudBg($f) {
+    $sz = $f.ClientSize
+    if ($sz.Width -lt 10 -or $sz.Height -lt 10) { return }
+    $bmp = New-Object System.Drawing.Bitmap($sz.Width, $sz.Height)
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.Clear($script:Bg)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    foreach ($t in $script:cloudTiles) {
+        $path = Get-RoundRect $t.Rect 12
+        $b = New-Object System.Drawing.SolidBrush $t.Fill; $g.FillPath($b, $path); $b.Dispose()
+        if ($t.Border) { $pen = New-Object System.Drawing.Pen($script:Border, 1); $g.DrawPath($pen, $path); $pen.Dispose() }
+        $path.Dispose()
+    }
+    $g.Dispose()
+    $old = $f.BackgroundImage; $f.BackgroundImage = $bmp; if ($old) { $old.Dispose() }
 }
 
 # builds (or rebuilds) the window's contents from status.json
@@ -5563,160 +5603,200 @@ function Render-Cloud {
     $s = Get-CloudStatus
     $f.SuspendLayout()
     foreach ($c in @($f.Controls)) { $f.Controls.Remove($c); $c.Dispose() }
-    $W = 440; $pad = 22; $IW = $W - 2 * $pad
+    $script:cloudTiles = New-Object System.Collections.ArrayList
+    $W = 400; $M = 14; $IW = $W - 2 * $M; $TP = 14   # window width, margin, inner width, tile padding
     $lvl = Get-CloudLevel $s
-    $accent = switch ($lvl) { -1 { $script:Dim } 1 { $script:Amber } 2 { $script:Red } default { $script:Blue } }
-    $bar = New-Object System.Windows.Forms.Panel; $bar.SetBounds(0, 0, $W, 4); $bar.BackColor = $accent; $f.Controls.Add($bar)
+    $mf = Font 'Segoe UI' 9.5
+    $grey = Hex '#C5CCD8'
+    $measure = { param($t, $fnt, $w) [System.Windows.Forms.TextRenderer]::MeasureText($t, $fnt, (New-Object System.Drawing.Size($w, 0)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 2 }
+    $on = [bool]$s.enabled
+
+    # ---- header: brand on the left, a real close button on the right
+    $hdr = New-Label $f 'Bliss Cloud' (Font 'Segoe UI Semibold' 14) $script:Ink 16 12
+    $hs = New-Label $f "$(Company)$($script:Dot)Encrypted cloud backup" (Font 'Segoe UI' 8.5) $script:Muted 18 40
+    Add-CloudDrag $hdr; Add-CloudDrag $hs
+    $x = New-Object System.Windows.Forms.Label
+    $x.Text = [string][char]0x2715; $x.Font = Font 'Segoe UI Symbol' 11; $x.ForeColor = $script:Ink
+    $x.TextAlign = 'MiddleCenter'; $x.SetBounds(($W - 46), 10, 34, 34); $x.BackColor = $script:Bg
+    $x.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $x.add_MouseEnter({ $this.BackColor = Hex '#C42B1C'; $this.ForeColor = $script:White })
+    $x.add_MouseLeave({ $this.BackColor = $script:Bg; $this.ForeColor = $script:Ink })
+    $x.add_Click({ $this.FindForm().Close() })
+    $f.Controls.Add($x)
+    $tt = New-Object System.Windows.Forms.ToolTip; $tt.SetToolTip($x, 'Close')
+
+    # ---- status tile: big cloud, headline, and the action button (like Scan now)
+    $y = 66; $heroH = 84
+    Add-CloudTile $M $y $IW $heroH
     $ic = New-Object System.Windows.Forms.PictureBox
-    $ic.SetBounds($pad, 20, 40, 40); $ic.SizeMode = 'Zoom'; $ic.BackColor = [System.Drawing.Color]::Transparent
+    $ic.SetBounds(($M + 12), ($y + 14), 56, 56); $ic.SizeMode = 'Zoom'; $ic.BackColor = $script:Tile
     $ic.Image = Get-CloudIconImage $lvl
     $f.Controls.Add($ic)
-    [void](New-Label $f 'Bliss Cloud backup' (Font 'Segoe UI Semibold' 13.5) $script:Ink ($pad + 50) 18)
-    $x = New-Label $f ([string][char]0xE711) (Font 'Segoe MDL2 Assets' 10) $script:Muted ($W - 34) 18
-    $x.Cursor = [System.Windows.Forms.Cursors]::Hand; $x.add_Click({ $this.FindForm().Close() })
-    $y = 46
-    $mf = Font 'Segoe UI' 10
-    $grey = Hex '#C5CCD8'
-    $measure = { param($t, $fnt, $w) [System.Windows.Forms.TextRenderer]::MeasureText($t, $fnt, (New-Object System.Drawing.Size($w, 0)), [System.Windows.Forms.TextFormatFlags]::WordBreak).Height + 4 }
-
-    if (-not $s.enabled) {
-        # ---------------- OFF: explain, agree to the terms, turn on ----------------
-        [void](New-Label $f 'Backup is off' (Font 'Segoe UI' 9) $script:Muted ($pad + 51) $y)
-        $y = 84
-        $msg = if ($s.message -and $s.message -like '*kept until*') { [string]$s.message } else { 'Your files are not being backed up to the cloud.' }
-        $h = & $measure $msg $mf $IW; [void](New-Label $f $msg $mf $script:Ink $pad $y $IW $h); $y += $h + 6
-        $exp = "Turn it on to keep an encrypted copy of your Desktop, Documents, Pictures, bookmarks and more in $(Company)'s secure cloud. It backs up every hour, quietly in the background, and you can get deleted files back for at least 30 days."
-        $h = & $measure $exp (Font 'Segoe UI' 9.5) $IW; [void](New-Label $f $exp (Font 'Segoe UI' 9.5) $grey $pad $y $IW $h); $y += $h + 14
-        $cb = New-Object System.Windows.Forms.CheckBox
-        $cb.Text = 'I have read and agree to the Bliss Cloud Terms'; $cb.Font = Font 'Segoe UI' 9.5; $cb.ForeColor = $script:Ink
-        $cb.SetBounds($pad, $y, $IW, 24); $cb.Cursor = [System.Windows.Forms.Cursors]::Hand
-        $f.Controls.Add($cb); $y += 26
-        $tl = New-Label $f 'Read the terms' (Font 'Segoe UI Semibold' 9) $script:Blue ($pad + 18) $y
-        $tl.Cursor = [System.Windows.Forms.Cursors]::Hand; $tl.add_Click({ Show-CloudTerms })
-        $y += 32
-        $on = New-CloudButton $f 'Turn on backup' $pad $y $IW $true $false
-        $script:cloudOnBtn = $on
-        $cb.add_CheckedChanged({
-            $b = $script:cloudOnBtn; $b.Enabled = $this.Checked
-            if ($this.Checked) { $b.BackColor = $script:Blue; $b.ForeColor = $script:White } else { $b.BackColor = Hex '#1F2939'; $b.ForeColor = $script:Muted }
-        })
-        $on.add_Click({
-            if (Send-CloudRequest @{ action = 'enable'; consent = $true; terms = '1' }) {
-                $script:cloudSig = ''
-                Show-Toast 'Bliss Cloud is on. Your first backup is starting now. The first one can take a while; after that only changes are sent.' 'good' 10
-            }
-        })
-        $y += 50
-    } else {
-        # ---------------- ON: status, storage, folders, back up now ----------------
-        $sub = switch ([string]$s.state) {
-            'running' { 'Backing up now...' }
+    $title = if (-not $on) { 'Backup is off' } else {
+        switch ([string]$s.state) { 'running' { 'Backing up now' } 'error' { 'Backup needs attention' } 'full' { 'Your backup is full' } 'over' { 'Your backup is full' } default { "You're backed up" } }
+    }
+    $sub = if (-not $on) { 'Turn it on to protect your files' } else {
+        switch ([string]$s.state) {
+            'running' { 'You can keep using your computer' }
             'error'   { 'The last backup did not finish' }
-            default   { $w = Get-CloudTime ([string]$s.lastSuccess); if ($w) { "Last backup: $w" } else { 'On' } }
+            default   { $w = Get-CloudTime ([string]$s.lastSuccess); if ($w) { "Last backup: $w" } else { 'Backs up every hour' } }
         }
-        [void](New-Label $f $sub (Font 'Segoe UI' 9) $script:Muted ($pad + 51) $y)
-        $y = 84
-        if ([string]$s.state -in 'full', 'over', 'error') {
-            $h = & $measure ([string]$s.message) $mf $IW
-            [void](New-Label $f ([string]$s.message) $mf $(if ($lvl -eq 2) { $script:Red } else { $script:Amber }) $pad $y $IW $h); $y += $h + 8
-        } elseif ([string]$s.state -ne 'running') {
-            [void](New-Label $f 'Your files are backed up every hour.' $mf $script:Ink $pad $y); $y += 26
-        } else { [void](New-Label $f 'You can keep using your computer.' $mf $script:Ink $pad $y); $y += 26 }
-        if ($s.notice) { [void](New-Label $f ([string]$s.notice) (Font 'Segoe UI' 9) $script:Muted $pad $y $IW 18); $y += 20 }
-
-        # storage bar
-        $cap = 0.0; [void][double]::TryParse([string]$s.capGB, [ref]$cap)
-        $used = 0.0; [void][double]::TryParse([string]$s.sizeGB, [ref]$used)
-        if ($cap -gt 0) {
-            $y += 6
-            [void](New-Label $f ("Using {0:N1} GB of {1:N0} GB" -f $used, $cap) (Font 'Segoe UI Semibold' 9) $script:Ink $pad $y)
-            $y += 22
-            $track = New-Object System.Windows.Forms.Panel; $track.SetBounds($pad, $y, $IW, 8); $track.BackColor = Hex '#1F2939'
-            $fill = New-Object System.Windows.Forms.Panel
-            $fill.SetBounds(0, 0, [int]([math]::Min(1.0, $used / $cap) * $IW), 8)
-            $fill.BackColor = $(if ($lvl -eq 2) { $script:Red } elseif ($lvl -eq 1 -or $used -ge $cap * 0.9) { $script:Amber } else { $script:Blue })
-            $track.Controls.Add($fill); $f.Controls.Add($track)
-            $y += 20
-        }
-
-        # what gets backed up
-        $y += 6
-        [void](New-Label $f 'WHAT GETS BACKED UP' (Font 'Segoe UI Semibold' 7.5) $script:Green ($pad + 1) $y); $y += 20
-        [void](New-Label $f "$([char]0x2713)  Desktop, Documents, Pictures, bookmarks (always on)" (Font 'Segoe UI' 9.5) $script:Ink $pad $y $IW 20); $y += 24
-        $skipped = @($s.skipped | ForEach-Object { [string]$_ })
-        $left = @($s.leftOut | ForEach-Object { [string]$_ })
-        $script:cloudBoxes = @{}
-        foreach ($fn in 'Music', 'Videos', 'Downloads') {
-            $gb = 0.0; if ($s.folderGB) { [void][double]::TryParse([string]$s.folderGB.$fn, [ref]$gb) }
-            $cb = New-Object System.Windows.Forms.CheckBox
-            $note = if ($fn -in $left -and $fn -notin $skipped) { '  - not backed up, over your limit' } else { '' }
-            $cb.Text = ("{0}  ({1:N1} GB){2}" -f $fn, $gb, $note)
-            $cb.Font = Font 'Segoe UI' 9.5; $cb.ForeColor = $(if ($note) { $script:Amber } else { $script:Ink })
-            $cb.Checked = ($fn -notin $skipped)
-            $cb.SetBounds($pad, $y, $IW, 24); $cb.Cursor = [System.Windows.Forms.Cursors]::Hand
-            $cb.add_CheckedChanged({
-                $skip = @(); foreach ($k in $script:cloudBoxes.Keys) { if (-not $script:cloudBoxes[$k].Checked) { $skip += $k } }
-                [void](Send-CloudRequest @{ action = 'folders'; skip = $skip })
-            })
-            $script:cloudBoxes[$fn] = $cb
-            $f.Controls.Add($cb); $y += 26
-        }
-        $y += 12
-
-        # buttons: Back up now (10-minute rest after a backup) + Upgrade storage
-        $bw = [int](($IW - 10) / 2)
+    }
+    $bw = 104
+    [void](New-Label $f $title (Font 'Segoe UI Semibold' 12.5) $(if ($lvl -eq 2) { $script:Red } elseif ($lvl -eq 1) { $script:Amber } else { $script:Ink }) ($M + 80) ($y + 18) ($IW - 80 - $bw - 18) 26)
+    [void](New-Label $f $sub (Font 'Segoe UI' 8.5) $script:Muted ($M + 81) ($y + 46) ($IW - 81 - $bw - 18) 20)
+    if ($on) {
+        $by = $y + [int](($heroH - 34) / 2); $bx = $M + $IW - $bw - 12
         $mins = Get-CloudMinutesSince ([string]$s.lastSuccess)
-        if ([string]$s.state -eq 'running') { $bn = New-CloudButton $f 'Backing up...' $pad $y $bw $true $false }
-        elseif ($mins -lt 10) {
-            $m = [math]::Max(1, [int][math]::Floor($mins))
-            $bn = New-CloudButton $f ("Backed up {0} min ago" -f $m) $pad $y $bw $true $false
-        } else {
-            $bn = New-CloudButton $f 'Back up now' $pad $y $bw $true $true
+        if ([string]$s.state -eq 'running') { [void](New-CloudButton $f 'Backing up...' $bx $by $bw $true $false 34) }
+        elseif ($mins -lt 10) { [void](New-CloudButton $f 'Backed up' $bx $by $bw $true $false 34) }
+        else {
+            $bn = New-CloudButton $f 'Back up now' $bx $by $bw $true $true 34
             $bn.add_Click({
                 $this.Enabled = $false; $this.Text = 'Starting...'
                 if (Send-CloudRequest @{ action = 'backup' }) { Show-Toast 'Backing up now. You can keep using your computer.' 'good' 6 }
             })
         }
-        $up = New-CloudButton $f 'Upgrade storage' ($pad + $bw + 10) $y $bw $false $true
+    }
+    $y += $heroH + 12
+
+    if (-not $on) {
+        # ---------------- OFF: explain, agree to the terms, turn on ----------------
+        $msg = if ($s.message -and $s.message -like '*kept until*') { [string]$s.message } else { "Keep an encrypted copy of your Desktop, Documents, Pictures, bookmarks and more in $(Company)'s secure cloud. It backs up every hour, quietly in the background, and you can get deleted files back for at least 30 days." }
+        $h = & $measure $msg $mf ($IW - 2 * $TP)
+        $th = $h + 2 * $TP + 70
+        Add-CloudTile $M $y $IW $th
+        [void](New-Label $f $msg $mf $grey ($M + $TP) ($y + $TP) ($IW - 2 * $TP) $h)
+        $cy = $y + $TP + $h + 12
+        $cb = New-Object System.Windows.Forms.CheckBox
+        $cb.Text = 'I have read and agree to the Bliss Cloud Terms'; $cb.Font = Font 'Segoe UI' 9.5; $cb.ForeColor = $script:Ink
+        $cb.BackColor = $script:Tile; $cb.SetBounds(($M + $TP), $cy, ($IW - 2 * $TP), 24); $cb.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $f.Controls.Add($cb)
+        $tl = New-Label $f 'Read the terms' (Font 'Segoe UI Semibold' 9) $script:Blue ($M + $TP + 18) ($cy + 26)
+        $tl.BackColor = $script:Tile; $tl.Cursor = [System.Windows.Forms.Cursors]::Hand; $tl.add_Click({ Show-CloudTerms })
+        $y += $th + 12
+        $onb = New-CloudButton $f 'Turn on backup' $M $y $IW $true $false 40
+        $script:cloudOnBtn = $onb
+        $cb.add_CheckedChanged({
+            $b = $script:cloudOnBtn; $b.Enabled = $this.Checked
+            if ($this.Checked) { $b.BackColor = $script:Blue; $b.ForeColor = $script:White } else { $b.BackColor = Hex '#1F2939'; $b.ForeColor = $script:Muted }
+        })
+        $onb.add_Click({
+            if (Send-CloudRequest @{ action = 'enable'; consent = $true; terms = '1' }) {
+                $script:cloudSig = ''
+                Show-Toast 'Bliss Cloud is on. Your first backup is starting now. The first one can take a while; after that only changes are sent.' 'good' 10
+            }
+        })
+        $y += 52
+    } else {
+        # ---------------- ON ----------------
+        if (([string]$s.state -in @('full', 'over', 'error')) -and $s.message) {
+            $h = & $measure ([string]$s.message) $mf ($IW - 2 * $TP)
+            Add-CloudTile $M $y $IW ($h + 2 * $TP - 4)
+            [void](New-Label $f ([string]$s.message) $mf $(if ($lvl -eq 2) { $script:Red } else { $script:Amber }) ($M + $TP) ($y + $TP - 2) ($IW - 2 * $TP) $h)
+            $y += $h + 2 * $TP + 8
+        }
+
+        # storage
+        $cap = 0.0; [void][double]::TryParse([string]$s.capGB, [ref]$cap)
+        $used = 0.0; [void][double]::TryParse([string]$s.sizeGB, [ref]$used)
+        if ($cap -gt 0) {
+            [void](New-Label $f 'STORAGE' (Font 'Segoe UI Semibold' 7.5) $script:Blue ($M + 2) $y); $y += 18
+            Add-CloudTile $M $y $IW 62
+            [void](New-Label $f ("{0:N1} GB used" -f $used) (Font 'Segoe UI Semibold' 10) $script:Ink ($M + $TP) ($y + 10))
+            $capL = New-Label $f ("of {0:N0} GB" -f $cap) (Font 'Segoe UI' 9) $script:Muted 0 ($y + 12)
+            $capL.Left = $M + $IW - $TP - $capL.PreferredWidth
+            $track = New-Object System.Windows.Forms.Panel; $track.SetBounds(($M + $TP), ($y + 40), ($IW - 2 * $TP), 8); $track.BackColor = Hex '#1F2939'
+            $fill = New-Object System.Windows.Forms.Panel
+            $fill.SetBounds(0, 0, [int]([math]::Max(0.0, [math]::Min(1.0, $used / $cap)) * ($IW - 2 * $TP)), 8)
+            $fill.BackColor = $(if ($lvl -eq 2) { $script:Red } elseif ($lvl -eq 1 -or $used -ge $cap * 0.9) { $script:Amber } else { $script:Blue })
+            $track.Controls.Add($fill); $f.Controls.Add($track)
+            $y += 62 + 14
+        }
+
+        # what gets backed up
+        [void](New-Label $f 'WHAT GETS BACKED UP' (Font 'Segoe UI Semibold' 7.5) $script:Green ($M + 2) $y); $y += 18
+        $rowsH = 2 * $TP - 4 + 26 + 3 * 28
+        Add-CloudTile $M $y $IW $rowsH
+        $ry = $y + $TP - 4
+        $ok = New-Label $f ([string][char]0x25CF) (Font 'Segoe UI' 10) $script:Green ($M + $TP - 2) ($ry + 1)
+        [void](New-Label $f 'Desktop, Documents, Pictures, bookmarks' (Font 'Segoe UI' 9.5) $script:Ink ($M + $TP + 18) ($ry + 2) ($IW - 2 * $TP - 90) 20)
+        $al = New-Label $f 'Always on' (Font 'Segoe UI' 8.5) $script:Muted 0 ($ry + 4)
+        $al.Left = $M + $IW - $TP - $al.PreferredWidth
+        $ry += 28
+        $skipped = @($s.skipped | ForEach-Object { [string]$_ })
+        $left = @($s.leftOut | ForEach-Object { [string]$_ })
+        $script:cloudBoxes = @{}
+        foreach ($fn in 'Music', 'Videos', 'Downloads') {
+            $gb = 0.0; if ($s.folderGB) { [void][double]::TryParse([string]$s.folderGB.$fn, [ref]$gb) }
+            $over = ($fn -in $left -and $fn -notin $skipped)
+            $cb = New-Object System.Windows.Forms.CheckBox
+            $cb.Text = $fn; $cb.Font = Font 'Segoe UI' 9.5
+            $cb.ForeColor = $(if ($over) { $script:Amber } else { $script:Ink })
+            $cb.BackColor = $script:Tile
+            $cb.Checked = ($fn -notin $skipped)
+            $cb.SetBounds(($M + $TP - 2), $ry, 200, 24); $cb.Cursor = [System.Windows.Forms.Cursors]::Hand
+            $cb.add_CheckedChanged({
+                $skip = @(); foreach ($k in $script:cloudBoxes.Keys) { if (-not $script:cloudBoxes[$k].Checked) { $skip += $k } }
+                [void](Send-CloudRequest @{ action = 'folders'; skip = $skip })
+            })
+            $script:cloudBoxes[$fn] = $cb
+            $f.Controls.Add($cb)
+            $note = if ($over) { 'Over limit' } else { '{0:N1} GB' -f $gb }
+            $nl = New-Label $f $note (Font 'Segoe UI' 8.5) $(if ($over) { $script:Amber } else { $script:Muted }) 0 ($ry + 4)
+            $nl.Left = $M + $IW - $TP - $nl.PreferredWidth
+            $ry += 28
+        }
+        $y += $rowsH + 12
+
+        # more room + turn off
+        $up = New-CloudButton $f 'Need more room? Upgrade storage' $M $y $IW $false $true 38
         $up.add_Click({
             $u = Get-PortalLink
             if ($u) { Open-Target $u; Write-BillingEvent 2740 "Client opened My account from the Bliss Cloud window (upgrade storage)." }
             else { $r = Show-Dialog 'Need more room?' "Add another 100 GB, or move up to $(Tier-Name 3) for 200 GB plus remote help. Call $(Company) at $(Phone) and we'll switch it the same day." @("Call $(Company)", 'Not now'); if ($r -like 'Call*') { Show-Call } }
         })
-        $y += 50
-        $off = New-Label $f 'Turn off backup' (Font 'Segoe UI' 8.5) $script:Dim $pad $y
+        $y += 46
+        $off = New-Label $f 'Turn off backup' (Font 'Segoe UI' 8.5) $script:Dim ($M + 2) $y
         $off.Cursor = [System.Windows.Forms.Cursors]::Hand
+        $off.add_MouseEnter({ $this.ForeColor = $script:Muted }); $off.add_MouseLeave({ $this.ForeColor = $script:Dim })
         $off.add_Click({
             $r = Show-Dialog 'Turn off Bliss Cloud?' "Backups stop right away. Your cloud copy is kept for 30 days in case you change your mind, then it's permanently deleted." @('Keep it on', 'Turn off') 'warn'
             if ($r -eq 'Turn off') { if (Send-CloudRequest @{ action = 'disable' }) { $script:cloudSig = '' } }
         })
-        $y += 26
+        $y += 24
     }
 
-    # fine print, always shown
-    $sep = New-Object System.Windows.Forms.Panel; $sep.SetBounds($pad, $y, $IW, 1); $sep.BackColor = $script:Border; $f.Controls.Add($sep)
+    # ---- fine print, always shown
+    $sep = New-Object System.Windows.Forms.Panel; $sep.SetBounds($M, $y, $IW, 1); $sep.BackColor = $script:Border; $f.Controls.Add($sep)
     $y += 10
     $fp = "Bliss Cloud is a secondary backup only. Keep your own copy of important files on an external drive. $(Company) is not responsible for lost, corrupted, or exposed data."
     $ff = Font 'Segoe UI' 8
     $h = & $measure $fp $ff $IW
-    [void](New-Label $f $fp $ff $script:Muted $pad $y $IW $h); $y += $h
-    $vt = New-Label $f 'View terms' (Font 'Segoe UI Semibold' 8) $script:Blue $pad $y
+    [void](New-Label $f $fp $ff $script:Muted $M $y $IW $h); $y += $h + 2
+    $vt = New-Label $f 'View terms' (Font 'Segoe UI Semibold' 8) $script:Blue $M $y
     $vt.Cursor = [System.Windows.Forms.Cursors]::Hand; $vt.add_Click({ Show-CloudTerms })
+    $cl = New-Label $f 'Close' (Font 'Segoe UI Semibold' 8) $script:Muted 0 $y
+    $cl.Left = $M + $IW - $cl.PreferredWidth; $cl.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $cl.add_Click({ $this.FindForm().Close() })
     $y += 28
     $f.ClientSize = New-Object System.Drawing.Size($W, $y)
+    Update-CloudBg $f
     Set-Rounded $f 14
     $f.ResumeLayout()
-    $script:cloudSig = "$($s.updated)|$($s.state)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
+    $script:cloudSig = "$($s.updated)|$($s.state)|$($s.enabled)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
 }
 
 function Show-CloudWindow {
     if (-not (Test-Cloud)) { Open-Dashboard; return }
     try { $script:panel.Hide() } catch { }
-    if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudWin.Activate(); return }
+    if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudWin.Close(); return }   # tray click again closes it
     $f = New-Object System.Windows.Forms.Form
-    $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true; $f.ShowInTaskbar = $true
-    $f.BackColor = $script:Tile; $f.Text = 'Bliss Cloud backup'; $f.KeyPreview = $true
+    $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $false; $f.ShowInTaskbar = $true
+    $f.BackColor = $script:Bg; $f.BackgroundImageLayout = 'None'; $f.Text = 'Bliss Cloud backup'; $f.KeyPreview = $true
+    try { $ip = Join-Path $script:CloudRoot 'icons\cloud-ok.ico'; if (Test-Path $ip) { $f.Icon = New-Object System.Drawing.Icon($ip, 32, 32) } } catch { }
     Set-DoubleBuffer $f
+    Add-CloudDrag $f
     $f.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
     $script:cloudWin = $f
     $script:cloudSig = ''
@@ -5726,7 +5806,7 @@ function Show-CloudWindow {
     $script:cloudTimer.Interval = 3000
     $script:cloudTimer.add_Tick({
         $s = Get-CloudStatus
-        $sig = "$($s.updated)|$($s.state)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
+        $sig = "$($s.updated)|$($s.state)|$($s.enabled)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
         if ($sig -ne $script:cloudSig) { Render-Cloud }
     })
     $script:cloudTimer.Start()
@@ -5751,7 +5831,7 @@ function Refresh-CloudTray {
     }
     $n = switch ($lvl) { -1 { 'off' } 1 { 'warn' } 2 { 'over' } default { 'ok' } }
     $p = Join-Path $script:CloudRoot "icons\cloud-$n.ico"
-    try { if (Test-Path $p) { $script:cloudTray.Icon = New-Object System.Drawing.Icon($p, 16, 16) } } catch { }
+    try { if (Test-Path $p) { $isz = [System.Windows.Forms.SystemInformation]::SmallIconSize; $script:cloudTray.Icon = New-Object System.Drawing.Icon($p, $isz.Width, $isz.Height) } } catch { }   # right size for the screen's scaling, so it isn't blurry or tiny
     $script:cloudTray.Text = Trunc "Bliss Cloud: $(Get-CloudShort $s)"
     # tell the client once when it fills up (not every refresh)
     $st = [string]$s.state
