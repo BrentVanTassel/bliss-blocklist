@@ -2201,7 +2201,7 @@ function Write-CloudStatusJs {
     if (-not (Test-Path $src)) { if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }; return 'Bliss Cloud not installed' }
     try {
         $c = Get-Content $src -Raw -ErrorAction Stop | ConvertFrom-Json
-        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; deleteAt = [string]$c.deleteAt; updated = (Get-Date).ToString('s') }
+        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; sizeMB = $c.sizeMB; filesTotal = $c.filesTotal; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; deleteAt = [string]$c.deleteAt; updated = (Get-Date).ToString('s') }
         $json = ($o | ConvertTo-Json -Compress) -replace '</', '<\/'
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         [IO.File]::WriteAllText($dst, "window.blissCloud = $json;", (New-Object Text.UTF8Encoding($false)))
@@ -2968,12 +2968,12 @@ function Write-ProtectionPage {
         $bcN = if ($bcPend) { 'On ' + $bcDel.ToString('dddd, MMMM d') + ' &middot; you can still cancel' } elseif (-not $bcRaw.enabled) { 'Turn on from the cloud icon by the clock' } else {
             $bcD = [datetime]::MinValue; $bcW = ''
             if ([datetime]::TryParse([string]$bcRaw.lastSuccess, [ref]$bcD)) { $bcW = if ($bcD.Date -eq $now.Date) { 'Last backup today ' + $bcD.ToString('h:mm tt') } else { 'Last backup ' + $bcD.ToString('MMM d, h:mm tt') } }
-            $bcCap = 0.0; [void][double]::TryParse([string]$bcRaw.capGB, [ref]$bcCap); $bcUse = 0.0; [void][double]::TryParse([string]$bcRaw.sizeGB, [ref]$bcUse)
-            (@($bcW, $(if ($bcCap -gt 0) { '{0:N1} of {1:N0} GB' -f $bcUse, $bcCap })) | Where-Object { $_ }) -join ' &middot; '
+            $bcCap = 0.0; [void][double]::TryParse([string]$bcRaw.capGB, [ref]$bcCap); $bcUse = 0.0; [void][double]::TryParse([string]$bcRaw.sizeGB, [ref]$bcUse); $bcMB = 0.0; if ([double]::TryParse([string]$bcRaw.sizeMB, [ref]$bcMB)) { $bcUse = $bcMB / 1024 }
+            (@($bcW, $(if ($bcCap -gt 0) { $(if ($bcUse -lt 1) { '{0:N1} MB' -f ($bcUse * 1024) } else { '{0:N1} GB' -f $bcUse }) + (' of {0:N0} GB' -f $bcCap) })) | Where-Object { $_ }) -join ' &middot; '
         }
         # buttons go through the tray (same as Scan now); the page script keeps them up to date
         $bcBtn = if ($bcRaw.enabled) { "<a class='tbtn' id='cloudNow' href='$act/cloudnow' target='act'>Back up now</a>" } else { '' }
-        $bcPct = 0; if ($bcCap -gt 0) { $bcPct = [int][math]::Min(100, [math]::Round(100 * $bcUse / $bcCap)) }
+        $bcPct = 0; if ($bcCap -gt 0) { $bcPct = [int][math]::Min(100, [math]::Round(100 * $bcUse / $bcCap)); if ($bcUse -gt 0 -and $bcPct -lt 1) { $bcPct = 1 } }
         $bcSkip = @($bcRaw.skipped | ForEach-Object { [string]$_ })
         $bcChips = ''
         if ($bcRaw.enabled) {
@@ -3245,7 +3245,9 @@ $billBanner
     else if (!c.enabled) { st = 'n'; tx = 'Off'; note = 'Turn on from the cloud icon by the clock'; }
     else {
       var parts = [], w = when(c.lastSuccess); if (w) { parts.push(w); }
-      if (Number(c.capGB) > 0) { parts.push(Number(c.sizeGB || 0).toFixed(1) + ' of ' + Math.round(Number(c.capGB)) + ' GB'); }
+      var mb = (c.sizeMB !== undefined && c.sizeMB !== null) ? Number(c.sizeMB) : Number(c.sizeGB || 0) * 1024;
+      if (Number(c.capGB) > 0) { parts.push((mb < 1024 ? mb.toFixed(1) + ' MB' : (mb / 1024).toFixed(1) + ' GB') + ' of ' + Math.round(Number(c.capGB)) + ' GB'); }
+      if (Number(c.filesTotal) > 0) { parts.push(Number(c.filesTotal).toLocaleString() + ' files'); }
       note = parts.join(' \u00b7 ');
     }
     v.textContent = tx; v.className = 'val ' + st;
@@ -3257,7 +3259,7 @@ $billBanner
       else { b.textContent = 'Back up now'; b.className = 'tbtn'; }
     }
     var bar = document.getElementById('cloudBar');
-    if (bar && Number(c.capGB) > 0) { bar.style.width = Math.min(100, Math.round(100 * Number(c.sizeGB || 0) / Number(c.capGB))) + '%'; }
+    if (bar && Number(c.capGB) > 0) { var gb = (c.sizeMB !== undefined && c.sizeMB !== null) ? Number(c.sizeMB) / 1024 : Number(c.sizeGB || 0); bar.style.width = Math.max(gb > 0 ? 1 : 0, Math.min(100, Math.round(100 * gb / Number(c.capGB)))) + '%'; }
     ['Music', 'Videos', 'Downloads'].forEach(function (f) {
       var el = document.getElementById('cf' + f); if (!el || el.getAttribute('data-busy')) { return; }
       var on = (c.skipped || []).indexOf(f) < 0;
@@ -5648,6 +5650,11 @@ function Get-CloudTime([string]$t) {
 }
 function Get-CloudMinutesSince([string]$t) { $d = [datetime]::MinValue; if ([datetime]::TryParse($t, [ref]$d)) { ((Get-Date) - $d).TotalMinutes } else { 99999 } }
 # 0 = blue (backed up / backing up), 1 = yellow (full / a backup failed), 2 = red (over the limit), -1 = grey (off)
+# 1.3 MB reads better than 0.0 GB
+function Format-CloudSize($s) {
+    $mb = 0.0; if (-not [double]::TryParse([string]$s.sizeMB, [ref]$mb)) { $g = 0.0; [void][double]::TryParse([string]$s.sizeGB, [ref]$g); $mb = $g * 1024 }
+    if ($mb -lt 1024) { '{0:N1} MB' -f $mb } else { '{0:N1} GB' -f ($mb / 1024) }
+}
 function Get-CloudLevel($s) {
     if ($s.deleteAt) { return 1 }
     switch ([string]$s.state) { 'off' { -1 } 'full' { 1 } 'error' { 1 } 'over' { 2 } default { 0 } }
@@ -5881,7 +5888,8 @@ function Render-Cloud {
         if ($cap -gt 0) {
             [void](New-Label $f 'STORAGE' (Font 'Segoe UI Semibold' 7.5) $script:Blue ($M + 2) $y); $y += 18
             Add-CloudTile $M $y $IW 62
-            [void](New-Label $f ("{0:N1} GB used" -f $used) (Font 'Segoe UI Semibold' 10) $script:Ink ($M + $TP) ($y + 10))
+            $ft = ''; $fc = 0; if ([int]::TryParse([string]$s.filesTotal, [ref]$fc) -and $fc -gt 0) { $ft = " $($script:Dot) $('{0:N0}' -f $fc) file$(if ($fc -ne 1) { 's' })" }
+            [void](New-Label $f ("$(Format-CloudSize $s) backed up$ft") (Font 'Segoe UI Semibold' 10) $script:Ink ($M + $TP) ($y + 10))
             $capL = New-Label $f ("of {0:N0} GB" -f $cap) (Font 'Segoe UI' 9) $script:Muted 0 ($y + 12)
             $capL.Left = $M + $IW - $TP - $capL.PreferredWidth
             $track = New-Object System.Windows.Forms.Panel; $track.SetBounds(($M + $TP), ($y + 40), ($IW - 2 * $TP), 8); $track.BackColor = Hex '#1F2939'
