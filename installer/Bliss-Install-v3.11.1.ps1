@@ -2175,7 +2175,7 @@ function Write-CloudStatusJs {
     if (-not (Test-Path $src)) { if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }; return 'Bliss Cloud not installed' }
     try {
         $c = Get-Content $src -Raw -ErrorAction Stop | ConvertFrom-Json
-        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; updated = (Get-Date).ToString('s') }
+        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; updated = (Get-Date).ToString('s') }
         $json = ($o | ConvertTo-Json -Compress) -replace '</', '<\/'
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         [IO.File]::WriteAllText($dst, "window.blissCloud = $json;", (New-Object Text.UTF8Encoding($false)))
@@ -2943,7 +2943,21 @@ function Write-ProtectionPage {
             $bcCap = 0.0; [void][double]::TryParse([string]$bcRaw.capGB, [ref]$bcCap); $bcUse = 0.0; [void][double]::TryParse([string]$bcRaw.sizeGB, [ref]$bcUse)
             (@($bcW, $(if ($bcCap -gt 0) { '{0:N1} of {1:N0} GB' -f $bcUse, $bcCap })) | Where-Object { $_ }) -join ' &middot; '
         }
-        $popTile = "<div class='tile s3' id='cloudTile'><div class='row'><span class='dot $bcS' id='cloudDot'></span><span class='name'>Cloud backup</span></div><div class='val $bcS' id='cloudVal'>$bcV</div><div class='note' id='cloudNote'>$bcN</div></div>"
+        # buttons go through the tray (same as Scan now); the page script keeps them up to date
+        $bcBtn = if ($bcRaw.enabled) { "<a class='tbtn' id='cloudNow' href='$act/cloudnow' target='act'>Back up now</a>" } else { '' }
+        $bcPct = 0; if ($bcCap -gt 0) { $bcPct = [int][math]::Min(100, [math]::Round(100 * $bcUse / $bcCap)) }
+        $bcSkip = @($bcRaw.skipped | ForEach-Object { [string]$_ })
+        $bcChips = ''
+        if ($bcRaw.enabled) {
+            foreach ($bcF in 'Music', 'Videos', 'Downloads') {
+                $bcOn = $bcSkip -notcontains $bcF
+                $bcChips += "<a class='cf$(if ($bcOn) { ' on' })' id='cf$bcF' href='$act/cloudtoggle-$bcF' target='act' title='Click to $(if ($bcOn) { 'stop' } else { 'start' }) backing up $bcF'><span class='ck'>$(if ($bcOn) { '&#10003;' } else { '' })</span>$bcF</a>"
+            }
+        }
+        $popTile = "<div class='tile s3' id='cloudTile'><div class='row'><span class='dot $bcS' id='cloudDot'></span><span class='name'>Cloud backup</span></div>$bcBtn<div class='val $bcS' id='cloudVal'>$bcV</div><div class='note' id='cloudNote'>$bcN</div>" +
+            $(if ($bcRaw.enabled -and $bcCap -gt 0) { "<div class='cbar'><i id='cloudBar' style='width:$bcPct%'></i></div>" }) +
+            $(if ($bcChips) { "<div class='cfs'>$bcChips</div>" }) +
+            "<a class='hist' href='$act/cloudopen' target='act'>$(if ($bcRaw.enabled) { 'Manage backup' } else { 'Turn on backup' }) &#8250;</a></div>"
         $popMini = Mini 'g' 'Pop-up blocking' 'On'
     } else {
         $popTile = PTile 'g' 'Pop-up blocking' 'On' 'No fake &ldquo;virus alert&rdquo; pop-ups'
@@ -3135,7 +3149,7 @@ details[open] .chev{transform:rotate(90deg)}
 .perks{list-style:none;margin:14px 0 18px}.perks li{padding:6px 0 6px 22px;position:relative;font-size:13.5px}.perks li::before{content:"\2713";position:absolute;left:0;color:var(--g);font-weight:700}
 .cta{display:block;text-align:center;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;text-decoration:none;font-weight:650;padding:12px;border-radius:14px}
 .mx{position:absolute;top:12px;right:16px;color:var(--mut);font-size:24px;text-decoration:none}
-.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
+.cbar{height:6px;background:#1f2939;border-radius:4px;margin:8px 0 2px;overflow:hidden}.cbar i{display:block;height:100%;background:var(--b);border-radius:4px}.cfs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cf{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px 3px 5px}.cf .ck{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid #3a465a;font-size:10px;line-height:12px;text-align:center}.cf.on{color:var(--ink)}.cf.on .ck{background:var(--b);border-color:var(--b);color:#fff}.cf:hover{border-color:var(--b)}.tbtn.off{background:#1f2939;color:var(--mut);pointer-events:none}.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
 .bill{grid-column:span 12;display:flex;align-items:center;gap:16px;padding:14px 20px;border-left:4px solid var(--a)}.bill.r{border-left-color:var(--r)}.bill.t{border-left-color:var(--b)}
 .bill svg{width:26px;height:26px;flex:none}.bill .bt{font-size:15px;font-weight:650}.bill .bs{font-size:12.5px;color:var(--mut);margin-top:2px}
 .bill .bact{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}.bill .bph{font-size:12.5px;color:var(--mut)}.bill .bph b{color:var(--ink)}
@@ -3204,6 +3218,20 @@ $billBanner
       note = parts.join(' \u00b7 ');
     }
     v.textContent = tx; v.className = 'val ' + st;
+    var b = document.getElementById('cloudNow');
+    if (b && !b.getAttribute('data-busy')) {
+      var mins = (new Date() - new Date(c.lastSuccess)) / 60000;
+      if (c.state === 'running') { b.textContent = 'Backing up...'; b.className = 'tbtn off'; }
+      else if (mins >= 0 && mins < 10) { b.textContent = 'Backed up'; b.className = 'tbtn off'; }
+      else { b.textContent = 'Back up now'; b.className = 'tbtn'; }
+    }
+    var bar = document.getElementById('cloudBar');
+    if (bar && Number(c.capGB) > 0) { bar.style.width = Math.min(100, Math.round(100 * Number(c.sizeGB || 0) / Number(c.capGB))) + '%'; }
+    ['Music', 'Videos', 'Downloads'].forEach(function (f) {
+      var el = document.getElementById('cf' + f); if (!el || el.getAttribute('data-busy')) { return; }
+      var on = (c.skipped || []).indexOf(f) < 0;
+      el.className = 'cf' + (on ? ' on' : ''); el.firstChild.innerHTML = on ? '&#10003;' : '';
+    });
     document.getElementById('cloudDot').className = 'dot ' + st;
     document.getElementById('cloudNote').textContent = note;
   }
@@ -3214,6 +3242,16 @@ $billBanner
     s.onerror = function () { s.parentNode.removeChild(s); };
     document.body.appendChild(s);
   }
+  var nb = document.getElementById('cloudNow');
+  if (nb) { nb.addEventListener('click', function () { nb.textContent = 'Backup started'; nb.className = 'tbtn off'; nb.setAttribute('data-busy', '1'); setTimeout(function () { nb.removeAttribute('data-busy'); load(); }, 10 * 60000); }); }
+  ['Music', 'Videos', 'Downloads'].forEach(function (f) {
+    var el = document.getElementById('cf' + f); if (!el) { return; }
+    el.addEventListener('click', function () {
+      var on = el.className.indexOf(' on') < 0;
+      el.className = 'cf' + (on ? ' on' : ''); el.firstChild.innerHTML = on ? '&#10003;' : '';
+      el.setAttribute('data-busy', '1'); setTimeout(function () { el.removeAttribute('data-busy'); }, 15 * 60000);
+    });
+  });
   if (document.getElementById('cloudTile')) { load(); setInterval(load, 60000); }
 })();
 </script>
@@ -4644,6 +4682,27 @@ function Invoke-Key([string]$k) {
         }
         's_upd'  { $script:panel.Hide(); if ($script:rebootNeeded) { Start-UpdateRestart } else { Open-Dashboard } }
         'restart' { $script:panel.Hide(); Start-UpdateRestart }
+        # dashboard page buttons (3.11.1)
+        'cloudnow'  {
+            if (Test-Cloud) {
+                $cs = Get-CloudStatus
+                if ([string]$cs.state -eq 'running') { Show-Toast 'Your backup is already running.' 'info' 5 }
+                elseif ((Get-CloudMinutesSince ([string]$cs.lastSuccess)) -lt 10) { Show-Toast 'Your files were backed up a few minutes ago. Nothing new to send yet.' 'good' 6 }
+                elseif (Send-CloudRequest @{ action = 'backup' }) { Show-Toast 'Backing up now. You can keep using your computer.' 'good' 6 }
+            }
+            break
+        }
+        'cloudopen' { if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudWin.Activate() } else { Show-CloudWindow }; break }
+        'cloudtoggle-*' {
+            if (Test-Cloud) {
+                $fn = $k.Substring(12)
+                $skip = @(@((Get-CloudStatus).skipped) | ForEach-Object { [string]$_ } | Where-Object { $_ -in 'Music', 'Videos', 'Downloads' })
+                if ($skip -contains $fn) { $skip = @($skip | Where-Object { $_ -ne $fn }); $msg = "$fn will be backed up again, starting with the next backup." }
+                else { $skip += $fn; $msg = "$fn won't be backed up anymore. Everything else stays protected." }
+                if (Send-CloudRequest @{ action = 'folders'; skip = $skip }) { Show-Toast $msg 'good' 6; if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudSig = '' } }
+            }
+            break
+        }
         's_bak'  { $script:panel.Hide(); if (Test-Cloud) { Show-CloudWindow } else { Open-Dashboard }; break }
         's_*'    { $script:panel.Hide(); Open-Dashboard }
         'up'     { $script:panel.Hide(); if (Is-Trial) { Show-TrialInfo } else { Show-TierInfo ([math]::Min(2, $tier + 1)) } }
@@ -6361,7 +6420,7 @@ function Poll-Web {
                     $site = Get-HttpHost $buf $len
                     # dashboard buttons: GET /bliss/<token>/<action> on 127.84.80.1
                     $req = if ($len -gt 0) { [Text.Encoding]::ASCII.GetString($buf, 0, $len) } else { '' }
-                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing) ') {
+                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing|cloudnow|cloudopen|cloudtoggle-Music|cloudtoggle-Videos|cloudtoggle-Downloads) ') {
                         $tk = ''; try { $tk = (Get-Content (Join-Path $env:ProgramData 'SWATPC\ui-token.txt') -Raw -ErrorAction Stop).Trim() } catch { }
                         if ($tk -and $Matches[1] -eq $tk -and -not $script:actQueue.Contains($Matches[2])) { $script:actQueue.Add($Matches[2]) }
                         $body = [Text.Encoding]::UTF8.GetBytes('<!DOCTYPE html><html><body></body></html>')
