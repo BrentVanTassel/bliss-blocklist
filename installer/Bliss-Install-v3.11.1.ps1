@@ -2185,7 +2185,7 @@ function Write-CloudHowPage {
         "<div class='tile'><h2>When it backs up</h2><ul><li><span class='k'>Every hour</span>, quietly in the background. You can keep working.</li><li>The first backup sends everything, so it can take a while. After that, only files that changed are sent, which takes seconds.</li><li>On a laptop, hourly backups wait until it's plugged in, so your battery isn't drained.</li><li>Just saved something important? Click <b>Back up now</b> on your dashboard or in the cloud window.</li></ul></div>" +
         "<div class='tile'><h2>What's included</h2><ul><li><span class='k'>Always:</span> Desktop, Documents, Pictures, browser bookmarks and favorites, contacts, and shared Public documents.</li><li><span class='k'>Your choice:</span> Music, Videos and Downloads. Turn each one on or off with its checkbox.</li><li>Programs and Windows itself aren't backed up; $(& $t $co) can reinstall those.</li></ul></div>" +
         "<div class='tile'><h2>How far back you can go</h2><ul><li>Every backup is kept for <span class='k'>30 days</span>, so a file deleted or changed by mistake in the last month can be brought back from almost any hour.</li><li>After that, one backup per month is kept for <span class='k'>6 months</span>.</li></ul></div>" +
-        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file or folder</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>A whole folder comes back with everything inside it, just as it was on that day.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop. Nothing on your computer is overwritten.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
+        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file or folder</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>A whole folder comes back with everything inside it, just as it was on that day.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop, or on a flash drive or external drive if you pick one under <b>Restore to</b>. Nothing is overwritten.</li><li>Before anything is restored, Bliss Cloud checks there's enough space on the drive you picked.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
         "<div class='tile'><h2>When your storage is full</h2><ul><li>Your important files (Desktop, Documents, Pictures) always come first.</li><li>If space runs out, Downloads are left out first, then Videos, then Music, and the cloud icon turns yellow.</li><li>You can turn a folder off, or add more storage from <b>Upgrade storage</b>.</li></ul></div>" +
         "<div class='tile'><h2>Privacy</h2><ul><li>Your backup is encrypted on your computer before it's sent, and each computer has its own private backup.</li><li>$(& $t $co) keeps the key so we can restore files for you. No one else can read your backup.</li></ul></div>" +
         "<div class='tile'><h2>Turning it off, or deleting your backup</h2><ul><li><b>Turn off:</b> backups stop and your cloud copy is kept for 30 days in case you change your mind.</li><li><b>Delete my backup:</b> backups stop and your files are permanently deleted after <span class='k'>7 days</span>. You'll get a reminder 2 days before, and you can cancel any time until then.</li></ul></div>" +
@@ -6033,7 +6033,7 @@ function Show-CloudFind {
     if ($script:cloudFind -and -not $script:cloudFind.IsDisposed) { $script:cloudFind.Activate(); return }
     $f = New-Object System.Windows.Forms.Form
     $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.BackColor = $script:Bg; $f.KeyPreview = $true; $f.ShowInTaskbar = $true
-    $f.Text = 'Bliss Cloud - Find a file or folder'; $f.ClientSize = New-Object System.Drawing.Size(600, 470)
+    $f.Text = 'Bliss Cloud - Find a file or folder'; $f.ClientSize = New-Object System.Drawing.Size(600, 506)
     try { $ip = Join-Path $script:CloudRoot 'icons\cloud-ok.ico'; if (Test-Path $ip) { $f.Icon = New-Object System.Drawing.Icon($ip, 32, 32) } } catch { }
     Add-CloudDrag $f
     $hd = New-Label $f 'Find a file or folder' (Font 'Segoe UI Semibold' 14) $script:Ink 18 12; Add-CloudDrag $hd
@@ -6052,10 +6052,35 @@ function Show-CloudFind {
     $lv.SetBounds(20, 112, 560, 270); $lv.BackColor = $script:Tile; $lv.ForeColor = $script:Ink; $lv.BorderStyle = 'None'; $lv.Font = Font 'Segoe UI' 9.5
     [void]$lv.Columns.Add('Name', 180); [void]$lv.Columns.Add('Type', 56); [void]$lv.Columns.Add('Saved', 140); [void]$lv.Columns.Add('Location', 170)
     $f.Controls.Add($lv)
-    $st = New-Label $f '' (Font 'Segoe UI' 9) $script:Muted 20 392 440 36
+    # where to restore: the Desktop, or a flash drive / external drive that's plugged in
+    [void](New-Label $f 'Restore to:' (Font 'Segoe UI Semibold' 9) $script:Ink 20 396)
+    $dd = New-Object System.Windows.Forms.ComboBox
+    $dd.DropDownStyle = 'DropDownList'; $dd.Font = Font 'Segoe UI' 9.5; $dd.SetBounds(100, 392, 360, 28)
+    $dd.BackColor = $script:Tile; $dd.ForeColor = $script:Ink; $dd.FlatStyle = 'Flat'
+    $f.Controls.Add($dd)
+    $fill = {
+        $c = $script:cfUi.Dest; $keep = if ($c.SelectedItem) { [string]$c.SelectedItem.Drive } else { '' }
+        $c.Items.Clear()
+        $sys = $env:SystemDrive
+        $dfree = ''; try { $dfree = ' ({0:N0} GB free)' -f ((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$sys'").FreeSpace / 1GB) } catch { }
+        [void]$c.Items.Add([pscustomobject]@{ Drive = ''; Text = "Desktop - Restored files$dfree" })
+        try {
+            foreach ($d in @(Get-CimInstance Win32_LogicalDisk -ErrorAction Stop | Where-Object { $_.DeviceID -ne $sys -and ($_.DriveType -eq 2 -or $_.DriveType -eq 3) -and $_.Size -gt 0 })) {
+                $kind = if ($d.DriveType -eq 2) { 'Flash drive' } else { 'Drive' }
+                $nm = if ($d.VolumeName) { $d.VolumeName } else { $kind }
+                [void]$c.Items.Add([pscustomobject]@{ Drive = $d.DeviceID; Text = ('{0} {1} - {2} ({3:N1} GB free)' -f $d.DeviceID, $nm, $kind, ($d.FreeSpace / 1GB)) })
+            }
+        } catch { }
+        $c.DisplayMember = 'Text'
+        $c.SelectedIndex = 0
+        for ($i = 0; $i -lt $c.Items.Count; $i++) { if ([string]$c.Items[$i].Drive -eq $keep) { $c.SelectedIndex = $i } }
+    }
+    $st = New-Label $f '' (Font 'Segoe UI' 9) $script:Muted 20 428 440 36
     $rb = New-CloudButton $f 'Restore' 474 392 106 $true $false 34
-    [void](New-Label $f 'Restored files and folders go into "Restored files" on your Desktop. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 438 560 18)
-    $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; FindId = ''; RestoreId = '' }
+    [void](New-Label $f 'Restored files and folders go into a "Restored files" folder there. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 474 560 18)
+    $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; Dest = $dd; FindId = ''; RestoreId = '' }
+    & $fill
+    $dd.add_DropDown($fill)   # plugged in a drive after opening? it shows up when the list is opened
     $doSearch = {
         $u = $script:cfUi; $t = $u.Q.Text.Trim()
         if ($t.Length -lt 2) { $u.Status.Text = 'Type at least 2 letters of the file name.'; return }
@@ -6072,7 +6097,8 @@ function Show-CloudFind {
         $n = [int]$u.List.SelectedItems[0].Tag
         $u.RestoreId = [guid]::NewGuid().ToString('N').Substring(0, 10)
         $u.Restore.Enabled = $false; $u.Restore.BackColor = Hex '#1F2939'; $u.Status.ForeColor = $script:Muted; $u.Status.Text = 'Restoring...'
-        [void](Send-CloudRequest @{ action = 'restore'; n = $n; id = $u.RestoreId })
+        $dest = if ($u.Dest.SelectedItem) { [string]$u.Dest.SelectedItem.Drive } else { '' }
+        [void](Send-CloudRequest @{ action = 'restore'; n = $n; id = $u.RestoreId; dest = $dest })
     })
     $script:cfTimer = New-Object System.Windows.Forms.Timer
     $script:cfTimer.Interval = 1000
