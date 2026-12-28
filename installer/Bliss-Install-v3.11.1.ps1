@@ -2167,6 +2167,21 @@ function Get-LastUpdateDate {
     ''
 }
 
+# Bliss Cloud (3.11.1): the dashboard page shows backup status live. A page opened from disk can't read
+# status.json, but it can load a .js file next to it, so this copies the status into cloud-status.js.
+function Write-CloudStatusJs {
+    $src = Join-Path $env:ProgramData 'BlissCloud\status.json'
+    $dst = Join-Path (Join-Path $Data 'Bliss') 'cloud-status.js'
+    if (-not (Test-Path $src)) { if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }; return 'Bliss Cloud not installed' }
+    try {
+        $c = Get-Content $src -Raw -ErrorAction Stop | ConvertFrom-Json
+        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; updated = (Get-Date).ToString('s') }
+        $json = ($o | ConvertTo-Json -Compress) -replace '</', '<\/'
+        New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
+        [IO.File]::WriteAllText($dst, "window.blissCloud = $json;", (New-Object Text.UTF8Encoding($false)))
+        'Saved'
+    } catch { "Could not read Bliss Cloud status: $($_.Exception.Message)" }
+}
 function Get-BackupStatus {
     # Bliss Cloud (3.11.0): when it's installed on this PC, it is the backup that's reported
     $bc = Join-Path $env:ProgramData 'BlissCloud\status.json'
@@ -2814,6 +2829,7 @@ function Write-ProtectionPage {
     $fw = Get-FirewallState
     $sac = Get-SmartAppControl
     $bkp = Get-BackupStatus
+    try { [void](Write-CloudStatusJs) } catch { }
     $blocked = @(Get-BlockList | ForEach-Object { if ($FriendlyNames.ContainsKey($_)) { $FriendlyNames[$_] } else { $_ -replace '\.exe$', '' } } |
                  Where-Object { $_ -notlike '* service' -and $_ -notlike '* updater' -and $_ -notlike '* tray' -and $_ -notlike '* desktop' -and $_ -notlike '* QuickSupport' } | Sort-Object -Unique)
     $threats = @(Get-Threats $monthStart $now.AddMinutes(1))
@@ -2912,11 +2928,30 @@ function Write-ProtectionPage {
     $helpBox = "<div class='label b hl'>Get help</div><div class='hgrid'>$hb</div><div class='hnote'>Before you call any company, use only our verified numbers or the number on your bill or card.</div>"
 
     $fwTile = switch ($fw) { 'On' { PTile 'g' 'Firewall' 'On' 'Blocks unwanted connections' } 'Off' { PTile 'r' 'Firewall' 'Off' 'We have been alerted' } default { PTile 'n' 'Firewall' 'Checking' '&nbsp;' } }
-    $popTile = PTile 'g' 'Pop-up blocking' 'On' 'No fake &ldquo;virus alert&rdquo; pop-ups'
+    function Mini([string]$state, [string]$name, [string]$value) { "<div class='tile mini'><span class='dot $state'></span><span class='name'>$name</span><span class='mval $state'>$value</span></div>" }
+    # Cloud backup (3.11.1) takes the top-row spot: it changes hour to hour, so it stays in view without scrolling.
+    # Pop-up blocking moves to a small tile beside Scam websites.
+    $bcRaw = $null; $bcPath = Join-Path $env:ProgramData 'BlissCloud\status.json'
+    if (Test-Path $bcPath) { try { $bcRaw = Get-Content $bcPath -Raw -ErrorAction Stop | ConvertFrom-Json } catch { } }
+    if ($bcRaw) {
+        $bcS = switch ([string]$bcRaw.state) { 'full' { 'a' } 'error' { 'a' } 'over' { 'r' } 'off' { 'n' } default { 'g' } }
+        $bcV = switch ([string]$bcRaw.state) { 'full' { 'Full' } 'error' { 'Needs attention' } 'over' { 'Over the limit' } 'off' { 'Off' } 'running' { 'Backing up' } default { 'Backed up' } }
+        if (-not $bcRaw.enabled) { $bcS = 'n'; $bcV = 'Off' }
+        $bcN = if (-not $bcRaw.enabled) { 'Turn on from the cloud icon by the clock' } else {
+            $bcD = [datetime]::MinValue; $bcW = ''
+            if ([datetime]::TryParse([string]$bcRaw.lastSuccess, [ref]$bcD)) { $bcW = if ($bcD.Date -eq $now.Date) { 'Last backup today ' + $bcD.ToString('h:mm tt') } else { 'Last backup ' + $bcD.ToString('MMM d, h:mm tt') } }
+            $bcCap = 0.0; [void][double]::TryParse([string]$bcRaw.capGB, [ref]$bcCap); $bcUse = 0.0; [void][double]::TryParse([string]$bcRaw.sizeGB, [ref]$bcUse)
+            (@($bcW, $(if ($bcCap -gt 0) { '{0:N1} of {1:N0} GB' -f $bcUse, $bcCap })) | Where-Object { $_ }) -join ' &middot; '
+        }
+        $popTile = "<div class='tile s3' id='cloudTile'><div class='row'><span class='dot $bcS' id='cloudDot'></span><span class='name'>Cloud backup</span></div><div class='val $bcS' id='cloudVal'>$bcV</div><div class='note' id='cloudNote'>$bcN</div></div>"
+        $popMini = Mini 'g' 'Pop-up blocking' 'On'
+    } else {
+        $popTile = PTile 'g' 'Pop-up blocking' 'On' 'No fake &ldquo;virus alert&rdquo; pop-ups'
+        $popMini = ''
+    }
     $puaTile = PTile 'g' 'Unwanted programs' 'Blocked' 'Adware &amp; bundled junk'
 
     # ---- second row
-    function Mini([string]$state, [string]$name, [string]$value) { "<div class='tile mini'><span class='dot $state'></span><span class='name'>$name</span><span class='mval $state'>$value</span></div>" }
     $webMini = if (-not (Cfg 'WebFilterService') -and (Cfg 'WebProtection' '1') -eq '1') { if ($WebSiteCount) { Mini 'g' 'Scam websites' ('{0:N0} blocked' -f $WebSiteCount) } else { Mini 'a' 'Scam websites' 'Setting up' } } elseif ($tier -ge 2) { if (Cfg 'WebFilterService') { Mini 'g' 'Web filtering' 'On' } else { Mini 'a' 'Web filtering' 'Setting up' } } else { Mini 'n' 'Web filtering' "With $($short[1])" }
     $sacMini = switch ($sac) { 'On' { Mini 'g' 'Smart App Control' 'On' } 'Evaluation' { Mini 'a' 'Smart App Control' 'Learning' } default { Mini 'n' 'Smart App Control' 'Off' } }
     # Scam Defender categories (names only, grouped, so the list can grow without crowding the page)
@@ -3063,7 +3098,7 @@ body{min-height:100vh;padding:18px 24px}
 .stat{text-align:center;padding:4px;border-right:1px solid var(--line)}.stat:last-child{border:0}
 .num{font-size:32px;font-weight:650;letter-spacing:-.5px}.num small{font-size:14px;color:var(--mut);font-weight:500}
 .lbl{font-size:11.5px;color:var(--mut);margin-top:2px}
-.stack{grid-column:span 3;display:grid;grid-template-rows:1fr 1fr;gap:12px}
+.stack{grid-column:span 3;display:grid;grid-auto-rows:1fr;gap:12px}
 .mini{display:flex;align-items:center;gap:9px;padding:12px 16px}.mval{margin-left:auto;font-weight:650;font-size:14px}.mval.n{color:var(--mut);font-weight:500;font-size:12.5px}.mval.a{color:var(--a)}
 .scam{display:flex;flex-direction:column}
 .cats{margin-top:auto;padding-top:8px}
@@ -3137,7 +3172,7 @@ $billBanner
  $popTile
  $puaTile
 
- <div class="stack">$webMini$sacMini</div>
+ <div class="stack">$webMini$popMini$sacMini</div>
  <div class="tile drops"><div class="label b">Maintenance</div>$mDaily$mWeekly$mMonthly$helpBox</div>
  $scamTile
 
@@ -3149,6 +3184,39 @@ $billBanner
 </div>
 
 <iframe name="act" hidden></iframe>
+<script>
+(function () {
+  function when(t) {
+    var d = new Date(t); if (isNaN(d.getTime())) { return ''; }
+    var n = new Date(), tm = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return (d.toDateString() === n.toDateString() ? 'Last backup today ' : 'Last backup ' + d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ') + tm;
+  }
+  function paint() {
+    var c = window.blissCloud, v = document.getElementById('cloudVal');
+    if (!c || !v) { return; }
+    var st = { full: 'a', error: 'a', over: 'r', off: 'n' }[c.state] || 'g';
+    var tx = { full: 'Full', error: 'Needs attention', over: 'Over the limit', off: 'Off', running: 'Backing up' }[c.state] || 'Backed up';
+    var note = '';
+    if (!c.enabled) { st = 'n'; tx = 'Off'; note = 'Turn on from the cloud icon by the clock'; }
+    else {
+      var parts = [], w = when(c.lastSuccess); if (w) { parts.push(w); }
+      if (Number(c.capGB) > 0) { parts.push(Number(c.sizeGB || 0).toFixed(1) + ' of ' + Math.round(Number(c.capGB)) + ' GB'); }
+      note = parts.join(' \u00b7 ');
+    }
+    v.textContent = tx; v.className = 'val ' + st;
+    document.getElementById('cloudDot').className = 'dot ' + st;
+    document.getElementById('cloudNote').textContent = note;
+  }
+  function load() {
+    var s = document.createElement('script');
+    s.src = 'cloud-status.js?t=' + new Date().getTime();
+    s.onload = function () { paint(); s.parentNode.removeChild(s); };
+    s.onerror = function () { s.parentNode.removeChild(s); };
+    document.body.appendChild(s);
+  }
+  if (document.getElementById('cloudTile')) { load(); setInterval(load, 60000); }
+})();
+</script>
 <div class="foot"><span>Never let anyone who calls out of the blue onto your computer. If in doubt, hang up and call $(T $co) at $(T $phone).</span><span>$(T $co) $(T $plan) v$(T $ver)</span></div>
 </div></body></html>
 "@
@@ -4008,7 +4076,7 @@ switch ($Task) {
     'Apps'    { Step 'Program blocks' { $r = Set-AppBlocks; Stop-BlockedNow; $r } }
     'MemTest'   { Step 'Memory test' { Invoke-MemTest } }
     'Uninstall' { Invoke-Uninstall }
-    'LevelWatch'  { Step 'Level agent check' { Invoke-LevelWatch } }
+    'LevelWatch'  { Step 'Level agent check' { Invoke-LevelWatch }; try { [void](Write-CloudStatusJs) } catch { } }
     'RepairLevel' { Step 'Repair connection' { Invoke-RepairLevel } }
     'CancelTalk'  { Step 'Talk to us alert' { Invoke-CancelTalk } }
     'RemoveRequest' {
