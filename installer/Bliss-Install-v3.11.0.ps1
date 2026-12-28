@@ -5680,7 +5680,7 @@ function Render-Cloud {
         $up = New-CloudButton $f 'Upgrade storage' ($pad + $bw + 10) $y $bw $false $true
         $up.add_Click({
             $u = Get-PortalLink
-            if ($u) { Open-Target $u; Write-BillingEvent 2723 "Client opened My account from the Bliss Cloud window (upgrade storage)." }
+            if ($u) { Open-Target $u; Write-BillingEvent 2740 "Client opened My account from the Bliss Cloud window (upgrade storage)." }
             else { $r = Show-Dialog 'Need more room?' "Add another 100 GB, or move up to $(Tier-Name 3) for 200 GB plus remote help. Call $(Company) at $(Phone) and we'll switch it the same day." @("Call $(Company)", 'Not now'); if ($r -like 'Call*') { Show-Call } }
         })
         $y += 50
