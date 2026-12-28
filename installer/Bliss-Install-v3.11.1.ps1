@@ -6107,7 +6107,10 @@ function Show-CloudFind {
                 if ($a.ok) {
                     $u.Status.ForeColor = $script:Green; $u.Status.Text = [string]$a.message
                     try { if ($a.folder -and (Test-Path ([string]$a.folder))) { Start-Process explorer.exe "/select,`"$([string]$a.file)`"" } } catch { }
-                } else { $u.Status.ForeColor = $script:Amber; $u.Status.Text = [string]$a.message }
+                } else {
+                    $u.Status.ForeColor = $script:Amber; $u.Status.Text = [string]$a.message
+                    if ($a.nospace) { [void](Show-Dialog 'Not enough space on your hard drive' ([string]$a.message) @('OK') 'warn') }
+                }
             }
         }
     })
