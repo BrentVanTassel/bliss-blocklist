@@ -4683,13 +4683,14 @@ $y += $heroH + 12
 # ---- protection tiles (2 columns)
 [void](L 'PROTECTION' (Font 'Segoe UI Semibold' 7.5) $script:Green ($M + 2) $y)
 $y += 18
-$names = [ordered]@{ av = 'Antivirus'; fw = 'Firewall'; scam = 'Scam Defender' }
+# Cloud backup sits on the first row, next to Antivirus: it changes hour to hour, so it should always be in view.
+# On small screens the less urgent tiles (Last check-up, Smart App Control) are the ones left out, never Cloud backup.
+$names = [ordered]@{ av = 'Antivirus'; bak = 'Cloud backup'; fw = 'Firewall'; scam = 'Scam Defender' }
 if ((C 'WebProtection' '1') -eq '1') { $names['sites'] = 'Scam websites' }
 if (C 'WebFilterService') { $names['web'] = 'Web filtering' }
 $names['upd'] = 'Windows updates'
-if ($script:compact -lt 3) { $names['bak'] = 'Cloud backup'; $names['tune'] = 'Last check-up' }
-$names['sac'] = 'Smart App Control'
-if ($names.Count % 2) { $names.Remove('sac') }
+if ($script:compact -lt 3) { $names['tune'] = 'Last check-up'; $names['sac'] = 'Smart App Control' }
+if ($names.Count % 2) { if ($names.Contains('sac')) { $names.Remove('sac') } elseif ($names.Contains('tune')) { $names.Remove('tune') } else { $names['tune'] = 'Last check-up' } }
 $tw = [int](($IW - 8) / 2); $th = 48; $gap = 8
 if ($script:compact -ge 2) { $th = 42; $gap = 6 }
 $script:checks = [ordered]@{}
