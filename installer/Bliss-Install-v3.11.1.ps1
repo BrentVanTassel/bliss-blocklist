@@ -2169,13 +2169,39 @@ function Get-LastUpdateDate {
 
 # Bliss Cloud (3.11.1): the dashboard page shows backup status live. A page opened from disk can't read
 # status.json, but it can load a .js file next to it, so this copies the status into cloud-status.js.
+# ---------------------------------------------------------------- Bliss Cloud: How it works (3.11.1)
+function Write-CloudHowPage {
+    if (-not (Test-Path (Join-Path $env:ProgramData 'BlissCloud\status.json'))) { return 'Bliss Cloud not installed' }
+    $co = Cfg 'CompanyName' 'SWAT PC'; $phone = Cfg 'Phone' ''
+    $css = ":root{--bg:#0a0d14;--tile:#121823;--line:#1e2633;--ink:#e8ecf3;--mut:#8a94a6;--g:#34d399;--a:#fbbf24;--b:#60a5fa}*{box-sizing:border-box;margin:0;padding:0}" +
+        "body{background:var(--bg);color:var(--ink);font-family:'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;padding:22px 26px}.wrap{max-width:860px;margin:0 auto}a{color:var(--b);text-decoration:none}" +
+        ".brand{font-size:20px;font-weight:700;margin-bottom:16px}.brand span{color:var(--mut);font-weight:400;font-size:14px;margin-left:8px}h1{font-size:26px;margin-bottom:6px}.lead{color:var(--mut);font-size:14px;margin-bottom:18px;line-height:1.5}" +
+        ".tile{background:var(--tile);border:1px solid var(--line);border-radius:18px;padding:16px 20px;margin-bottom:12px}h2{font-size:15px;margin-bottom:8px}p,li{font-size:13.5px;line-height:1.55;color:#c9d1dc}ul{margin-left:18px}li{margin:3px 0}" +
+        ".k{color:var(--g);font-weight:650}.fine{color:var(--mut);font-size:12px;line-height:1.5}.foot{color:#5d6678;font-size:11.5px;margin-top:18px}"
+    $t = { param($x) HtmlEnc $x }
+    $html = "<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>How Bliss Cloud works &middot; $(& $t $co)</title><style>$css</style></head><body><div class='wrap'>" +
+        "<div class='brand'>$(& $t $co)<span>Bliss Cloud</span></div><h1>How Bliss Cloud works</h1>" +
+        "<div class='lead'>An encrypted copy of your files in $(& $t $co)'s secure cloud, kept up to date automatically. You don't need to do anything once it's on.</div>" +
+        "<div class='tile'><h2>When it backs up</h2><ul><li><span class='k'>Every hour</span>, quietly in the background. You can keep working.</li><li>The first backup sends everything, so it can take a while. After that, only files that changed are sent, which takes seconds.</li><li>On a laptop, hourly backups wait until it's plugged in, so your battery isn't drained.</li><li>Just saved something important? Click <b>Back up now</b> on your dashboard or in the cloud window.</li></ul></div>" +
+        "<div class='tile'><h2>What's included</h2><ul><li><span class='k'>Always:</span> Desktop, Documents, Pictures, browser bookmarks and favorites, contacts, and shared Public documents.</li><li><span class='k'>Your choice:</span> Music, Videos and Downloads. Turn each one on or off with its checkbox.</li><li>Programs and Windows itself aren't backed up; $(& $t $co) can reinstall those.</li></ul></div>" +
+        "<div class='tile'><h2>How far back you can go</h2><ul><li>Every backup is kept for <span class='k'>30 days</span>, so a file deleted or changed by mistake in the last month can be brought back from almost any hour.</li><li>After that, one backup per month is kept for <span class='k'>6 months</span>.</li></ul></div>" +
+        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop. Nothing on your computer is overwritten.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
+        "<div class='tile'><h2>When your storage is full</h2><ul><li>Your important files (Desktop, Documents, Pictures) always come first.</li><li>If space runs out, Downloads are left out first, then Videos, then Music, and the cloud icon turns yellow.</li><li>You can turn a folder off, or add more storage from <b>Upgrade storage</b>.</li></ul></div>" +
+        "<div class='tile'><h2>Privacy</h2><ul><li>Your backup is encrypted on your computer before it's sent, and each computer has its own private backup.</li><li>$(& $t $co) keeps the key so we can restore files for you. No one else can read your backup.</li></ul></div>" +
+        "<div class='tile'><h2>Turning it off, or deleting your backup</h2><ul><li><b>Turn off:</b> backups stop and your cloud copy is kept for 30 days in case you change your mind.</li><li><b>Delete my backup:</b> backups stop and your files are permanently deleted after <span class='k'>7 days</span>. You'll get a reminder 2 days before, and you can cancel any time until then.</li></ul></div>" +
+        "<div class='tile fine'>Bliss Cloud is a second copy of your files, not the only one. Please keep your own copy of important files on an external drive. Full details are in the Bliss Cloud terms, shown when you turn it on and in the cloud window.</div>" +
+        "<div class='foot'><a href='My Bliss Protection.html'>&#8249; Back to my dashboard</a></div></div></body></html>"
+    $p = Join-Path (Join-Path $Data 'Bliss') 'Bliss Cloud - How it works.html'
+    Set-Content -Path $p -Value $html -Encoding UTF8
+    'Saved'
+}
 function Write-CloudStatusJs {
     $src = Join-Path $env:ProgramData 'BlissCloud\status.json'
     $dst = Join-Path (Join-Path $Data 'Bliss') 'cloud-status.js'
     if (-not (Test-Path $src)) { if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }; return 'Bliss Cloud not installed' }
     try {
         $c = Get-Content $src -Raw -ErrorAction Stop | ConvertFrom-Json
-        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; updated = (Get-Date).ToString('s') }
+        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; deleteAt = [string]$c.deleteAt; updated = (Get-Date).ToString('s') }
         $json = ($o | ConvertTo-Json -Compress) -replace '</', '<\/'
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         [IO.File]::WriteAllText($dst, "window.blissCloud = $json;", (New-Object Text.UTF8Encoding($false)))
@@ -2937,7 +2963,9 @@ function Write-ProtectionPage {
         $bcS = switch ([string]$bcRaw.state) { 'full' { 'a' } 'error' { 'a' } 'over' { 'r' } 'off' { 'n' } default { 'g' } }
         $bcV = switch ([string]$bcRaw.state) { 'full' { 'Full' } 'error' { 'Needs attention' } 'over' { 'Over the limit' } 'off' { 'Off' } 'running' { 'Backing up' } default { 'Backed up' } }
         if (-not $bcRaw.enabled) { $bcS = 'n'; $bcV = 'Off' }
-        $bcN = if (-not $bcRaw.enabled) { 'Turn on from the cloud icon by the clock' } else {
+        $bcDel = [datetime]::MinValue; $bcPend = ($bcRaw.deleteAt -and [datetime]::TryParse([string]$bcRaw.deleteAt, [ref]$bcDel))
+        if ($bcPend) { $bcS = 'a'; $bcV = 'Will be deleted' }
+        $bcN = if ($bcPend) { 'On ' + $bcDel.ToString('dddd, MMMM d') + ' &middot; you can still cancel' } elseif (-not $bcRaw.enabled) { 'Turn on from the cloud icon by the clock' } else {
             $bcD = [datetime]::MinValue; $bcW = ''
             if ([datetime]::TryParse([string]$bcRaw.lastSuccess, [ref]$bcD)) { $bcW = if ($bcD.Date -eq $now.Date) { 'Last backup today ' + $bcD.ToString('h:mm tt') } else { 'Last backup ' + $bcD.ToString('MMM d, h:mm tt') } }
             $bcCap = 0.0; [void][double]::TryParse([string]$bcRaw.capGB, [ref]$bcCap); $bcUse = 0.0; [void][double]::TryParse([string]$bcRaw.sizeGB, [ref]$bcUse)
@@ -2957,7 +2985,9 @@ function Write-ProtectionPage {
         $popTile = "<div class='tile s3' id='cloudTile'><div class='row'><span class='dot $bcS' id='cloudDot'></span><span class='name'>Cloud backup</span></div>$bcBtn<div class='val $bcS' id='cloudVal'>$bcV</div><div class='note' id='cloudNote'>$bcN</div>" +
             $(if ($bcRaw.enabled -and $bcCap -gt 0) { "<div class='cbar'><i id='cloudBar' style='width:$bcPct%'></i></div>" }) +
             $(if ($bcChips) { "<div class='cfs'>$bcChips</div>" }) +
-            "<a class='hist' href='$act/cloudopen' target='act'>$(if ($bcRaw.enabled) { 'Manage backup' } else { 'Turn on backup' }) &#8250;</a></div>"
+            "<div class='clinks'><a class='hist' href='$act/cloudopen' target='act'>$(if ($bcPend) { 'Cancel delete' } elseif ($bcRaw.enabled) { 'Manage backup' } else { 'Turn on backup' }) &#8250;</a>" +
+            $(if ($bcRaw.enabled) { "<a class='hist' href='$act/cloudfind' target='act'>Find a file &#8250;</a>" }) +
+            "<a class='hist' href='Bliss Cloud - How it works.html'>How it works &#8250;</a></div></div>"
         $popMini = Mini 'g' 'Pop-up blocking' 'On'
     } else {
         $popTile = PTile 'g' 'Pop-up blocking' 'On' 'No fake &ldquo;virus alert&rdquo; pop-ups'
@@ -3149,7 +3179,7 @@ details[open] .chev{transform:rotate(90deg)}
 .perks{list-style:none;margin:14px 0 18px}.perks li{padding:6px 0 6px 22px;position:relative;font-size:13.5px}.perks li::before{content:"\2713";position:absolute;left:0;color:var(--g);font-weight:700}
 .cta{display:block;text-align:center;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;text-decoration:none;font-weight:650;padding:12px;border-radius:14px}
 .mx{position:absolute;top:12px;right:16px;color:var(--mut);font-size:24px;text-decoration:none}
-.cbar{height:6px;background:#1f2939;border-radius:4px;margin:8px 0 2px;overflow:hidden}.cbar i{display:block;height:100%;background:var(--b);border-radius:4px}.cfs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cf{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px 3px 5px}.cf .ck{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid #3a465a;font-size:10px;line-height:12px;text-align:center}.cf.on{color:var(--ink)}.cf.on .ck{background:var(--b);border-color:var(--b);color:#fff}.cf:hover{border-color:var(--b)}.tbtn.off{background:#1f2939;color:var(--mut);pointer-events:none}.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
+.clinks{display:flex;gap:14px;flex-wrap:wrap}.cbar{height:6px;background:#1f2939;border-radius:4px;margin:8px 0 2px;overflow:hidden}.cbar i{display:block;height:100%;background:var(--b);border-radius:4px}.cfs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cf{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px 3px 5px}.cf .ck{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid #3a465a;font-size:10px;line-height:12px;text-align:center}.cf.on{color:var(--ink)}.cf.on .ck{background:var(--b);border-color:var(--b);color:#fff}.cf:hover{border-color:var(--b)}.tbtn.off{background:#1f2939;color:var(--mut);pointer-events:none}.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
 .bill{grid-column:span 12;display:flex;align-items:center;gap:16px;padding:14px 20px;border-left:4px solid var(--a)}.bill.r{border-left-color:var(--r)}.bill.t{border-left-color:var(--b)}
 .bill svg{width:26px;height:26px;flex:none}.bill .bt{font-size:15px;font-weight:650}.bill .bs{font-size:12.5px;color:var(--mut);margin-top:2px}
 .bill .bact{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}.bill .bph{font-size:12.5px;color:var(--mut)}.bill .bph b{color:var(--ink)}
@@ -3211,7 +3241,8 @@ $billBanner
     var st = { full: 'a', error: 'a', over: 'r', off: 'n' }[c.state] || 'g';
     var tx = { full: 'Full', error: 'Needs attention', over: 'Over the limit', off: 'Off', running: 'Backing up' }[c.state] || 'Backed up';
     var note = '';
-    if (!c.enabled) { st = 'n'; tx = 'Off'; note = 'Turn on from the cloud icon by the clock'; }
+    if (c.deleteAt) { st = 'a'; tx = 'Will be deleted'; var dd = new Date(c.deleteAt); note = 'On ' + dd.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }) + ' \u00b7 you can still cancel'; }
+    else if (!c.enabled) { st = 'n'; tx = 'Off'; note = 'Turn on from the cloud icon by the clock'; }
     else {
       var parts = [], w = when(c.lastSuccess); if (w) { parts.push(w); }
       if (Number(c.capGB) > 0) { parts.push(Number(c.sizeGB || 0).toFixed(1) + ' of ' + Math.round(Number(c.capGB)) + ' GB'); }
@@ -3260,6 +3291,7 @@ $billBanner
 "@
     Set-Content -Path $file -Value $html -Encoding UTF8
     try { Write-ContactsPage } catch { }
+    try { [void](Write-CloudHowPage) } catch { }
     "Saved $file"
 }
 
@@ -4692,6 +4724,7 @@ function Invoke-Key([string]$k) {
             }
             break
         }
+        'cloudfind' { if (Test-Cloud) { Show-CloudFind }; break }
         'cloudopen' { if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudWin.Activate() } else { Show-CloudWindow }; break }
         'cloudtoggle-*' {
             if (Test-Cloud) {
@@ -5616,9 +5649,11 @@ function Get-CloudTime([string]$t) {
 function Get-CloudMinutesSince([string]$t) { $d = [datetime]::MinValue; if ([datetime]::TryParse($t, [ref]$d)) { ((Get-Date) - $d).TotalMinutes } else { 99999 } }
 # 0 = blue (backed up / backing up), 1 = yellow (full / a backup failed), 2 = red (over the limit), -1 = grey (off)
 function Get-CloudLevel($s) {
+    if ($s.deleteAt) { return 1 }
     switch ([string]$s.state) { 'off' { -1 } 'full' { 1 } 'error' { 1 } 'over' { 2 } default { 0 } }
 }
 function Get-CloudShort($s) {
+    if ($s.deleteAt) { $d = [datetime]::MinValue; if ([datetime]::TryParse([string]$s.deleteAt, [ref]$d)) { return "Backup will be deleted $($d.ToString('MMM d'))" } }
     switch ([string]$s.state) {
         'off'     { 'Off' }
         'running' { 'Backing up...' }
@@ -5764,10 +5799,11 @@ function Render-Cloud {
     $ic.SetBounds(($M + 12), ($y + 14), 56, 56); $ic.SizeMode = 'Zoom'; $ic.BackColor = $script:Tile
     $ic.Image = Get-CloudIconImage $lvl
     $f.Controls.Add($ic)
-    $title = if (-not $on) { 'Backup is off' } else {
+    $delAt = [datetime]::MinValue; $pending = ($s.deleteAt -and [datetime]::TryParse([string]$s.deleteAt, [ref]$delAt))
+    $title = if ($pending) { 'Backup will be deleted' } elseif (-not $on) { 'Backup is off' } else {
         switch ([string]$s.state) { 'running' { 'Backing up now' } 'error' { 'Backup needs attention' } 'full' { 'Your backup is full' } 'over' { 'Your backup is full' } default { "You're backed up" } }
     }
-    $sub = if (-not $on) { 'Turn it on to protect your files' } else {
+    $sub = if ($pending) { "On $($delAt.ToString('dddd, MMMM d')) - you can still cancel" } elseif (-not $on) { 'Turn it on to protect your files' } else {
         switch ([string]$s.state) {
             'running' { 'You can keep using your computer' }
             'error'   { 'The last backup did not finish' }
@@ -5792,7 +5828,17 @@ function Render-Cloud {
     }
     $y += $heroH + 12
 
-    if (-not $on) {
+    if ($pending) {
+        # ---------------- DELETE PENDING (7 days): explain + cancel ----------------
+        $msg = "You asked to permanently delete this computer's cloud backup. Backups have stopped. On $($delAt.ToString('dddd, MMMM d')) your backed-up files will be deleted from $(Company)'s servers and can't be brought back. Changed your mind? Cancel below and nothing is lost."
+        $h = & $measure $msg $mf ($IW - 2 * $TP)
+        Add-CloudTile $M $y $IW ($h + 2 * $TP)
+        [void](New-Label $f $msg $mf $script:Amber ($M + $TP) ($y + $TP) ($IW - 2 * $TP) $h)
+        $y += $h + 2 * $TP + 12
+        $cb2 = New-CloudButton $f 'Cancel delete - keep my backup' $M $y $IW $true $true 40
+        $cb2.add_Click({ if (Send-CloudRequest @{ action = 'canceldelete' }) { $script:cloudSig = ''; Show-Toast 'Delete cancelled. Your cloud backup is safe.' 'good' 8 } })
+        $y += 52
+    } elseif (-not $on) {
         # ---------------- OFF: explain, agree to the terms, turn on ----------------
         $msg = if ($s.message -and $s.message -like '*kept until*') { [string]$s.message } else { "Keep an encrypted copy of your Desktop, Documents, Pictures, bookmarks and more in $(Company)'s secure cloud. It backs up every hour, quietly in the background, and you can get deleted files back for at least 30 days." }
         $h = & $measure $msg $mf ($IW - 2 * $TP)
@@ -5881,21 +5927,24 @@ function Render-Cloud {
         }
         $y += $rowsH + 12
 
-        # more room + turn off
-        $up = New-CloudButton $f 'Need more room? Upgrade storage' $M $y $IW $false $true 38
+        # find a file + more room
+        $half = [int](($IW - 10) / 2)
+        $fb = New-CloudButton $f 'Find a file' $M $y $half $true $true 38
+        $fb.add_Click({ Show-CloudFind })
+        $up = New-CloudButton $f 'Upgrade storage' ($M + $half + 10) $y $half $false $true 38
         $up.add_Click({
             $u = Get-PortalLink
             if ($u) { Open-Target $u; Write-BillingEvent 2740 "Client opened My account from the Bliss Cloud window (upgrade storage)." }
             else { $r = Show-Dialog 'Need more room?' "Add another 100 GB, or move up to $(Tier-Name 3) for 200 GB plus remote help. Call $(Company) at $(Phone) and we'll switch it the same day." @("Call $(Company)", 'Not now'); if ($r -like 'Call*') { Show-Call } }
         })
         $y += 46
-        $off = New-Label $f 'Turn off backup' (Font 'Segoe UI' 8.5) $script:Dim ($M + 2) $y
+        $hw = New-Label $f 'How Bliss Cloud works' (Font 'Segoe UI Semibold' 8.5) $script:Blue ($M + 2) $y
+        $hw.Cursor = [System.Windows.Forms.Cursors]::Hand; $hw.add_Click({ Show-CloudHowItWorks })
+        $off = New-Label $f 'Turn off or delete backup' (Font 'Segoe UI' 8.5) $script:Dim 0 $y
+        $off.Left = $M + $IW - $off.PreferredWidth
         $off.Cursor = [System.Windows.Forms.Cursors]::Hand
         $off.add_MouseEnter({ $this.ForeColor = $script:Muted }); $off.add_MouseLeave({ $this.ForeColor = $script:Dim })
-        $off.add_Click({
-            $r = Show-Dialog 'Turn off Bliss Cloud?' "Backups stop right away. Your cloud copy is kept for 30 days in case you change your mind, then it's permanently deleted." @('Keep it on', 'Turn off') 'warn'
-            if ($r -eq 'Turn off') { if (Send-CloudRequest @{ action = 'disable' }) { $script:cloudSig = '' } }
-        })
+        $off.add_Click({ Show-CloudTurnOff })
         $y += 24
     }
 
@@ -5920,6 +5969,143 @@ function Render-Cloud {
     $script:cloudSig = "$($s.updated)|$($s.state)|$($s.enabled)|$([int](Get-CloudMinutesSince ([string]$s.lastSuccess) -lt 10))"
 }
 
+# ---- How it works: a page next to the Bliss dashboard (written by the daily check), with a plain fallback
+function Show-CloudHowItWorks {
+    $p = Join-Path $env:ProgramData 'SWATPC\Bliss\Bliss Cloud - How it works.html'
+    if (Test-Path $p) { Open-Target $p; return }
+    [void](Show-Dialog 'How Bliss Cloud works' "Bliss Cloud backs up this computer every hour, sending only what changed. Desktop, Documents, Pictures and your bookmarks are always included; Music, Videos and Downloads you can turn on or off.`n`nEvery backup is kept for 30 days, then one per month for 6 months, so a deleted or damaged file can usually be brought back. Use 'Find a file' to restore one yourself, or call $(Company) at $(Phone).`n`nBliss Cloud is a second copy: please also keep important files on an external drive.")
+}
+# ---- turn off / delete (delete waits 7 days, and can be cancelled until then)
+function Show-CloudTurnOff {
+    $r = Show-Dialog 'Turn off Bliss Cloud?' "Turn off: backups stop, and your cloud copy is kept for 30 days in case you change your mind.`n`nDelete my backup: backups stop, and your backed-up files are permanently deleted from $(Company)'s servers after 7 days." @('Keep it on', 'Turn off', 'Delete my backup') 'warn'
+    if ($r -eq 'Turn off') { if (Send-CloudRequest @{ action = 'disable' }) { $script:cloudSig = '' } }
+    elseif ($r -eq 'Delete my backup') { Show-CloudDelete }
+}
+function Show-CloudDelete {
+    $r = Show-Dialog 'Are you sure?' "This stops Bliss Cloud and permanently deletes every backed-up file of this computer from $(Company)'s servers. Once it's deleted, nobody - not even $(Company) - can get those files back.`n`nIf someone on the phone asked you to do this, stop and call $(Company) at $(Phone) first." @('Keep my backup', 'Continue') 'warn'
+    if ($r -ne 'Continue') { return }
+    $f = New-Object System.Windows.Forms.Form
+    $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true; $f.BackColor = $script:Tile; $f.KeyPreview = $true
+    $f.Text = 'Delete my backup'; $f.ClientSize = New-Object System.Drawing.Size(440, 268)
+    $bar = New-Object System.Windows.Forms.Panel; $bar.SetBounds(0, 0, 440, 4); $bar.BackColor = $script:Red; $f.Controls.Add($bar)
+    [void](New-Label $f 'Delete my cloud backup' (Font 'Segoe UI Semibold' 13) $script:Ink 22 18)
+    [void](New-Label $f "To confirm, type DELETE below. Your backup will be permanently deleted on $((Get-Date).AddDays(7).ToString('dddd, MMMM d')). Until then you can cancel from the cloud icon, and $(Company) will check in with you." (Font 'Segoe UI' 9.5) (Hex '#C5CCD8') 22 54 396 64)
+    $tb = New-Object System.Windows.Forms.TextBox
+    $tb.Font = Font 'Segoe UI' 12; $tb.SetBounds(22, 128, 396, 30); $tb.BackColor = $script:Bg; $tb.ForeColor = $script:Ink; $tb.BorderStyle = 'FixedSingle'; $tb.CharacterCasing = 'Upper'
+    $f.Controls.Add($tb)
+    $del = New-Object System.Windows.Forms.Button
+    $del.Text = 'Delete forever'; $del.Font = Font 'Segoe UI Semibold' 9.5; $del.FlatStyle = 'Flat'; $del.FlatAppearance.BorderSize = 0
+    $del.BackColor = Hex '#3A2328'; $del.ForeColor = $script:Muted; $del.Enabled = $false; $del.SetBounds(262, 204, 156, 40); $del.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $keep = New-Object System.Windows.Forms.Button
+    $keep.Text = 'Keep my backup'; $keep.Font = Font 'Segoe UI Semibold' 9.5; $keep.FlatStyle = 'Flat'; $keep.FlatAppearance.BorderSize = 0
+    $keep.BackColor = $script:Blue; $keep.ForeColor = $script:White; $keep.SetBounds(22, 204, 156, 40); $keep.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $keep.add_Click({ $this.FindForm().Close() })
+    $script:cloudDelBtn = $del
+    $tb.add_TextChanged({ $ok = ($this.Text.Trim() -ceq 'DELETE'); $b = $script:cloudDelBtn; $b.Enabled = $ok; if ($ok) { $b.BackColor = Hex '#C42B1C'; $b.ForeColor = $script:White } else { $b.BackColor = Hex '#3A2328'; $b.ForeColor = $script:Muted } })
+    $script:cloudDelOk = $false
+    $del.add_Click({ $script:cloudDelOk = $true; $this.FindForm().Close() })
+    $f.Controls.Add($del); $f.Controls.Add($keep); $f.CancelButton = $keep
+    $f.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
+    Set-Rounded $f 14
+    [void]$f.ShowDialog(); $f.Dispose()
+    if ($script:cloudDelOk) {
+        if (Send-CloudRequest @{ action = 'delete'; confirm = 'DELETE' }) {
+            $script:cloudSig = ''
+            Show-Toast "Your backup will be deleted in 7 days. You can cancel any time before then from the cloud icon." 'warn' 12
+        }
+    }
+}
+# ---- find a file and restore it (only this Windows user's own files; never overwrites)
+function Get-CloudAnswer([string]$name) {
+    $p = Join-Path $env:LOCALAPPDATA "SWATPC\BlissCloud\$name.json"
+    try { if (Test-Path $p) { return (Get-Content $p -Raw -ErrorAction Stop | ConvertFrom-Json) } } catch { }
+    $null
+}
+function Show-CloudFind {
+    if ($script:cloudFind -and -not $script:cloudFind.IsDisposed) { $script:cloudFind.Activate(); return }
+    $f = New-Object System.Windows.Forms.Form
+    $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.BackColor = $script:Bg; $f.KeyPreview = $true; $f.ShowInTaskbar = $true
+    $f.Text = 'Bliss Cloud - Find a file'; $f.ClientSize = New-Object System.Drawing.Size(600, 470)
+    try { $ip = Join-Path $script:CloudRoot 'icons\cloud-ok.ico'; if (Test-Path $ip) { $f.Icon = New-Object System.Drawing.Icon($ip, 32, 32) } } catch { }
+    Add-CloudDrag $f
+    $hd = New-Label $f 'Find a file' (Font 'Segoe UI Semibold' 14) $script:Ink 18 12; Add-CloudDrag $hd
+    [void](New-Label $f 'Type part of the name, like "tax" or ".pdf". Only your own files are searched.' (Font 'Segoe UI' 8.5) $script:Muted 20 42 520 18)
+    $x = New-Object System.Windows.Forms.Label
+    $x.Text = [string][char]0x2715; $x.Font = Font 'Segoe UI Symbol' 11; $x.ForeColor = $script:Ink; $x.TextAlign = 'MiddleCenter'
+    $x.SetBounds(554, 10, 34, 34); $x.Cursor = [System.Windows.Forms.Cursors]::Hand
+    $x.add_MouseEnter({ $this.BackColor = Hex '#C42B1C'; $this.ForeColor = $script:White }); $x.add_MouseLeave({ $this.BackColor = $script:Bg; $this.ForeColor = $script:Ink })
+    $x.add_Click({ $this.FindForm().Close() }); $f.Controls.Add($x)
+    $q = New-Object System.Windows.Forms.TextBox
+    $q.Font = Font 'Segoe UI' 11; $q.SetBounds(20, 70, 444, 28); $q.BackColor = $script:Tile; $q.ForeColor = $script:Ink; $q.BorderStyle = 'FixedSingle'
+    $f.Controls.Add($q)
+    $sb = New-CloudButton $f 'Search' 474 68 106 $true $true 32
+    $lv = New-Object System.Windows.Forms.ListView
+    $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false; $lv.HideSelection = $false; $lv.HeaderStyle = 'Nonclickable'
+    $lv.SetBounds(20, 112, 560, 270); $lv.BackColor = $script:Tile; $lv.ForeColor = $script:Ink; $lv.BorderStyle = 'None'; $lv.Font = Font 'Segoe UI' 9.5
+    [void]$lv.Columns.Add('File', 190); [void]$lv.Columns.Add('Saved', 150); [void]$lv.Columns.Add('Folder', 200)
+    $f.Controls.Add($lv)
+    $st = New-Label $f '' (Font 'Segoe UI' 9) $script:Muted 20 392 440 36
+    $rb = New-CloudButton $f 'Restore' 474 392 106 $true $false 34
+    [void](New-Label $f 'Restored files go into a "Restored files" folder on your Desktop. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 438 560 18)
+    $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; FindId = ''; RestoreId = '' }
+    $doSearch = {
+        $u = $script:cfUi; $t = $u.Q.Text.Trim()
+        if ($t.Length -lt 2) { $u.Status.Text = 'Type at least 2 letters of the file name.'; return }
+        $u.FindId = [guid]::NewGuid().ToString('N').Substring(0, 10); $u.RestoreId = ''
+        $u.List.Items.Clear(); $u.Status.ForeColor = $script:Muted; $u.Status.Text = 'Searching your backup... this can take up to a minute.'
+        $u.Restore.Enabled = $false; $u.Restore.BackColor = Hex '#1F2939'
+        [void](Send-CloudRequest @{ action = 'find'; query = $t; id = $u.FindId })
+    }
+    $sb.add_Click($doSearch)
+    $q.add_KeyDown({ if ($_.KeyCode -eq 'Enter') { $_.SuppressKeyPress = $true; & $doSearch } }.GetNewClosure())
+    $lv.add_SelectedIndexChanged({ $u = $script:cfUi; $on = ($u.List.SelectedItems.Count -gt 0 -and -not $u.RestoreId); $u.Restore.Enabled = $on; $u.Restore.BackColor = $(if ($on) { $script:Blue } else { Hex '#1F2939' }); $u.Restore.ForeColor = $(if ($on) { $script:White } else { $script:Muted }) })
+    $rb.add_Click({
+        $u = $script:cfUi; if ($u.List.SelectedItems.Count -lt 1) { return }
+        $n = [int]$u.List.SelectedItems[0].Tag
+        $u.RestoreId = [guid]::NewGuid().ToString('N').Substring(0, 10)
+        $u.Restore.Enabled = $false; $u.Restore.BackColor = Hex '#1F2939'; $u.Status.ForeColor = $script:Muted; $u.Status.Text = 'Restoring...'
+        [void](Send-CloudRequest @{ action = 'restore'; n = $n; id = $u.RestoreId })
+    })
+    $script:cfTimer = New-Object System.Windows.Forms.Timer
+    $script:cfTimer.Interval = 1000
+    $script:cfTimer.add_Tick({
+        $u = $script:cfUi; if (-not $u) { return }
+        if ($u.FindId) {
+            $a = Get-CloudAnswer 'find'
+            if ($a -and [string]$a.id -eq $u.FindId -and -not $a.busy) {
+                $u.FindId = ''
+                if (-not $a.ok) { $u.Status.ForeColor = $script:Amber; $u.Status.Text = [string]$a.message; return }
+                $c = 0
+                foreach ($r in @($a.results)) {
+                    foreach ($v in @($r.versions)) {
+                        $it = New-Object System.Windows.Forms.ListViewItem([string]$r.name)
+                        [void]$it.SubItems.Add(([datetime]$v.modified).ToString('MMM d, yyyy h:mm tt'))
+                        [void]$it.SubItems.Add([string]$r.folder)
+                        $it.Tag = [int]$v.n; [void]$u.List.Items.Add($it); $c++
+                    }
+                }
+                $u.Status.ForeColor = $script:Muted
+                $u.Status.Text = if ($c) { "Found $(@($a.results).Count) file(s). Each line is a saved version - pick one and click Restore." } else { [string]$a.message }
+            }
+        }
+        if ($u.RestoreId) {
+            $a = Get-CloudAnswer 'restore'
+            if ($a -and [string]$a.id -eq $u.RestoreId -and -not $a.busy) {
+                $u.RestoreId = ''
+                if ($a.ok) {
+                    $u.Status.ForeColor = $script:Green; $u.Status.Text = [string]$a.message
+                    try { if ($a.folder -and (Test-Path ([string]$a.folder))) { Start-Process explorer.exe "/select,`"$([string]$a.file)`"" } } catch { }
+                } else { $u.Status.ForeColor = $script:Amber; $u.Status.Text = [string]$a.message }
+            }
+        }
+    })
+    $script:cfTimer.Start()
+    $f.add_KeyDown({ if ($_.KeyCode -eq 'Escape') { $this.Close() } })
+    $f.add_FormClosed({ if ($script:cfTimer) { $script:cfTimer.Stop(); $script:cfTimer.Dispose(); $script:cfTimer = $null }; $script:cfUi = $null; $script:cloudFind = $null })
+    $script:cloudFind = $f
+    $f.add_Shown({ try { [void](Set-WinCorners $this) } catch { }; $script:cfUi.Q.Focus() })
+    $f.Show(); $f.Activate()
+}
 function Show-CloudWindow {
     if (-not (Test-Cloud)) { Open-Dashboard; return }
     try { $script:panel.Hide() } catch { }
@@ -5970,6 +6156,18 @@ function Refresh-CloudTray {
     $p = Join-Path $script:CloudRoot "icons\cloud-$n.ico"
     try { if (Test-Path $p) { $isz = [System.Windows.Forms.SystemInformation]::SmallIconSize; $script:cloudTray.Icon = New-Object System.Drawing.Icon($p, $isz.Width, $isz.Height) } } catch { }   # right size for the screen's scaling, so it isn't blurry or tiny
     $script:cloudTray.Text = Trunc "Bliss Cloud: $(Get-CloudShort $s)"
+    # a pending delete: remind once when 48 hours are left (remembered per delete date)
+    $da = [datetime]::MinValue
+    if ($s.deleteAt -and [datetime]::TryParse([string]$s.deleteAt, [ref]$da)) {
+        $left = ($da - (Get-Date)).TotalHours
+        $mark = Join-Path $env:LOCALAPPDATA 'SWATPC\BlissCloud\delete-reminded.txt'
+        $done = ''; try { if (Test-Path $mark) { $done = (Get-Content $mark -Raw).Trim() } } catch { }
+        if ($left -gt 0 -and $left -le 48 -and $done -ne [string]$s.deleteAt -and -not $script:busy) {
+            try { New-Item -ItemType Directory -Force -Path (Split-Path $mark) | Out-Null; Set-Content $mark ([string]$s.deleteAt) } catch { }
+            $r = Show-Dialog 'Your cloud backup will be deleted soon' "On $($da.ToString('dddd, MMMM d, h:mm tt')) this computer's Bliss Cloud backup will be permanently deleted, as you asked. After that, those files can't be brought back.`n`nChanged your mind? Cancel now and nothing is lost." @('Cancel delete', 'Let it delete') 'warn'
+            if ($r -eq 'Cancel delete') { if (Send-CloudRequest @{ action = 'canceldelete' }) { Show-Toast 'Delete cancelled. Your cloud backup is safe.' 'good' 8 } }
+        }
+    }
     # tell the client once when it fills up (not every refresh)
     $st = [string]$s.state
     if ($st -ne $script:cloudLastState) {
@@ -6420,7 +6618,7 @@ function Poll-Web {
                     $site = Get-HttpHost $buf $len
                     # dashboard buttons: GET /bliss/<token>/<action> on 127.84.80.1
                     $req = if ($len -gt 0) { [Text.Encoding]::ASCII.GetString($buf, 0, $len) } else { '' }
-                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing|cloudnow|cloudopen|cloudtoggle-Music|cloudtoggle-Videos|cloudtoggle-Downloads) ') {
+                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing|cloudnow|cloudopen|cloudtoggle-Music|cloudtoggle-Videos|cloudtoggle-Downloads|cloudfind) ') {
                         $tk = ''; try { $tk = (Get-Content (Join-Path $env:ProgramData 'SWATPC\ui-token.txt') -Raw -ErrorAction Stop).Trim() } catch { }
                         if ($tk -and $Matches[1] -eq $tk -and -not $script:actQueue.Contains($Matches[2])) { $script:actQueue.Add($Matches[2]) }
                         $body = [Text.Encoding]::UTF8.GetBytes('<!DOCTYPE html><html><body></body></html>')
