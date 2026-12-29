@@ -16,7 +16,7 @@
   Exit codes: 0 = OK, 1001 = warnings, 1002 = something failed
 #>
 
-$BlissVersion = "3.11.1"              # bump this whenever the scripts change
+$BlissVersion = "3.11.2"              # bump this whenever the scripts change
 
 # ======================= CONFIG =======================
 # Rollout gate: schedule this script hourly in Level. It waits while SentinelOne is installed,
@@ -2185,7 +2185,7 @@ function Write-CloudHowPage {
         "<div class='tile'><h2>When it backs up</h2><ul><li><span class='k'>Every hour</span>, quietly in the background. You can keep working.</li><li>The first backup sends everything, so it can take a while. After that, only files that changed are sent, which takes seconds.</li><li>On a laptop, hourly backups wait until it's plugged in, so your battery isn't drained.</li><li>Just saved something important? Click <b>Back up now</b> on your dashboard or in the cloud window.</li></ul></div>" +
         "<div class='tile'><h2>What's included</h2><ul><li><span class='k'>Always:</span> Desktop, Documents, Pictures, browser bookmarks and favorites, contacts, and shared Public documents.</li><li><span class='k'>Your choice:</span> Music, Videos and Downloads. Turn each one on or off with its checkbox.</li><li>Programs and Windows itself aren't backed up; $(& $t $co) can reinstall those.</li></ul></div>" +
         "<div class='tile'><h2>How far back you can go</h2><ul><li>Every backup is kept for <span class='k'>30 days</span>, so a file deleted or changed by mistake in the last month can be brought back from almost any hour.</li><li>After that, one backup per month is kept for <span class='k'>6 months</span>.</li></ul></div>" +
-        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file or folder</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>A whole folder comes back with everything inside it, just as it was on that day.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop, or on a flash drive or external drive if you pick one under <b>Restore to</b>. Nothing is overwritten.</li><li>Before anything is restored, Bliss Cloud checks there's enough space on the drive you picked.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
+        "<div class='tile'><h2>Getting a file back</h2><ul><li>Click <b>Find a file or folder</b>, type part of its name, pick the version you want, and click <b>Restore</b>.</li><li>A whole folder comes back with everything inside it, just as it was on that day.</li><li>It's copied into a <b>Restored files</b> folder on your Desktop, or on a flash drive or external drive if you pick one under <b>Restore to</b>. Nothing is overwritten.</li><li>Before anything is restored, Bliss Cloud checks there's enough space on the drive you picked.</li><li>Deleted something by mistake? Click <b>Recently deleted</b> to see files and folders deleted in the last 30 days and get them back in one click.</li><li>Need everything back, or moving to a new computer? Call $(& $t $co)$(if ($phone) { " at $(& $t $phone)" }) and we'll do it for you.</li></ul></div>" +
         "<div class='tile'><h2>When your storage is full</h2><ul><li>Your important files (Desktop, Documents, Pictures) always come first.</li><li>If space runs out, Downloads are left out first, then Videos, then Music, and the cloud icon turns yellow.</li><li>You can turn a folder off, or add more storage from <b>Upgrade storage</b>.</li></ul></div>" +
         "<div class='tile'><h2>Privacy</h2><ul><li>Your backup is encrypted on your computer before it's sent, and each computer has its own private backup.</li><li>$(& $t $co) keeps the key so we can restore files for you. No one else can read your backup.</li></ul></div>" +
         "<div class='tile'><h2>Turning it off, or deleting your backup</h2><ul><li><b>Turn off:</b> backups stop and your cloud copy is kept for 30 days in case you change your mind.</li><li><b>Delete my backup:</b> backups stop and your files are permanently deleted after <span class='k'>7 days</span>. You'll get a reminder 2 days before, and you can cancel any time until then.</li></ul></div>" +
@@ -2201,7 +2201,7 @@ function Write-CloudStatusJs {
     if (-not (Test-Path $src)) { if (Test-Path $dst) { Remove-Item $dst -Force -ErrorAction SilentlyContinue }; return 'Bliss Cloud not installed' }
     try {
         $c = Get-Content $src -Raw -ErrorAction Stop | ConvertFrom-Json
-        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; sizeMB = $c.sizeMB; filesTotal = $c.filesTotal; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; deleteAt = [string]$c.deleteAt; updated = (Get-Date).ToString('s') }
+        $o = [ordered]@{ state = [string]$c.state; enabled = [bool]$c.enabled; lastSuccess = [string]$c.lastSuccess; sizeGB = $c.sizeGB; sizeMB = $c.sizeMB; filesTotal = $c.filesTotal; capGB = $c.capGB; message = [string]$c.message; skipped = @($c.skipped | ForEach-Object { [string]$_ }); leftOut = @($c.leftOut | ForEach-Object { [string]$_ }); folderGB = $c.folderGB; deleteAt = [string]$c.deleteAt; external = $c.external; tested = $c.tested; restore = $c.restore; warning = [string]$c.warning; updated = (Get-Date).ToString('s') }
         $json = ($o | ConvertTo-Json -Compress) -replace '</', '<\/'
         New-Item -ItemType Directory -Path (Split-Path $dst) -Force | Out-Null
         [IO.File]::WriteAllText($dst, "window.blissCloud = $json;", (New-Object Text.UTF8Encoding($false)))
@@ -2982,11 +2982,22 @@ function Write-ProtectionPage {
                 $bcChips += "<a class='cf$(if ($bcOn) { ' on' })' id='cf$bcF' href='$act/cloudtoggle-$bcF' target='act' title='Click to $(if ($bcOn) { 'stop' } else { 'start' }) backing up $bcF'><span class='ck'>$(if ($bcOn) { '&#10003;' } else { '' })</span>$bcF</a>"
             }
         }
+        # 3.11.2: full restore progress, ransomware warning, backup drive, monthly test - one short line each
+        $bcX = @()
+        if ($bcRaw.restore -and $bcRaw.restore.active) { $bcX += "<span class='cx b'>" + (T ([string]$bcRaw.restore.message)) + ('</span> <span class="cx">{0} of {1} GB</span>' -f $bcRaw.restore.doneGB, $bcRaw.restore.totalGB) }
+        if ($bcRaw.warning) { $bcX += "<span class='cx r'>Many files changed at once &middot; $(T $co) has been alerted &middot; call $(T $phone)</span>" }
+        if ($bcRaw.external -and $bcRaw.external.enabled) {
+            $exD = [datetime]::MinValue; $exW = if ([datetime]::TryParse([string]$bcRaw.external.lastCopy, [ref]$exD)) { if ($exD.Date -eq $now.Date) { 'today ' + $exD.ToString('h:mm tt') } else { $exD.ToString('MMM d') } } else { '' }
+            $bcX += $(if ([string]$bcRaw.external.state -eq 'ok') { "<span class='cx'>Backup drive: up to date &middot; $exW</span>" } else { "<span class='cx a'>Backup drive: " + (T ([string]$bcRaw.external.message)) + "</span>" })
+        }
+        if ($bcRaw.tested -and $bcRaw.tested.at) { $bcX += $(if ($bcRaw.tested.ok) { "<span class='cx g'>&#10003; Backup tested and working</span>" } else { "<span class='cx a'>Backup test found a problem &middot; $(T $co) has been told</span>" }) }
+        $bcXh = "<div class='cxs' id='cloudExtra'>$($bcX -join '<br>')</div>"
         $popTile = "<div class='tile s3' id='cloudTile'><div class='row'><span class='dot $bcS' id='cloudDot'></span><span class='name'>Cloud backup</span></div>$bcBtn<div class='val $bcS' id='cloudVal'>$bcV</div><div class='note' id='cloudNote'>$bcN</div>" +
             $(if ($bcRaw.enabled -and $bcCap -gt 0) { "<div class='cbar'><i id='cloudBar' style='width:$bcPct%'></i></div>" }) +
-            $(if ($bcChips) { "<div class='cfs'>$bcChips</div>" }) +
+            $(if ($bcChips) { "<div class='cfs'>$bcChips</div>" }) + $bcXh +
             "<div class='clinks'><a class='hist' href='$act/cloudopen' target='act'>$(if ($bcPend) { 'Cancel delete' } elseif ($bcRaw.enabled) { 'Manage backup' } else { 'Turn on backup' }) &#8250;</a>" +
-            $(if ($bcRaw.enabled) { "<a class='hist' href='$act/cloudfind' target='act'>Find a file or folder &#8250;</a>" }) +
+            $(if ($bcRaw.enabled) { "<a class='hist' href='$act/cloudfind' target='act'>Find a file or folder &#8250;</a><a class='hist' href='$act/clouddeleted' target='act'>Recently deleted &#8250;</a>" }) +
+            $(if ($bcRaw.external -and $bcRaw.external.enabled) { "<a class='hist' href='$act/clouddrive' target='act'>Open backup drive &#8250;</a>" }) +
             "<a class='hist' href='Bliss Cloud - How it works.html'>How it works &#8250;</a></div></div>"
         $popMini = Mini 'g' 'Pop-up blocking' 'On'
     } else {
@@ -3179,7 +3190,7 @@ details[open] .chev{transform:rotate(90deg)}
 .perks{list-style:none;margin:14px 0 18px}.perks li{padding:6px 0 6px 22px;position:relative;font-size:13.5px}.perks li::before{content:"\2713";position:absolute;left:0;color:var(--g);font-weight:700}
 .cta{display:block;text-align:center;background:linear-gradient(135deg,#8b5cf6,#6366f1);color:#fff;text-decoration:none;font-weight:650;padding:12px;border-radius:14px}
 .mx{position:absolute;top:12px;right:16px;color:var(--mut);font-size:24px;text-decoration:none}
-.clinks{display:flex;gap:14px;flex-wrap:wrap}.cbar{height:6px;background:#1f2939;border-radius:4px;margin:8px 0 2px;overflow:hidden}.cbar i{display:block;height:100%;background:var(--b);border-radius:4px}.cfs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cf{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px 3px 5px}.cf .ck{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid #3a465a;font-size:10px;line-height:12px;text-align:center}.cf.on{color:var(--ink)}.cf.on .ck{background:var(--b);border-color:var(--b);color:#fff}.cf:hover{border-color:var(--b)}.tbtn.off{background:#1f2939;color:var(--mut);pointer-events:none}.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
+.clinks{display:flex;gap:14px;flex-wrap:wrap}.cxs{margin-top:7px;line-height:1.45}.cx{font-size:11.5px;color:var(--mut)}.cx.g{color:var(--g)}.cx.a{color:var(--a)}.cx.r{color:var(--r);font-weight:650}.cx.b{color:var(--ink);font-weight:600}.cbar{height:6px;background:#1f2939;border-radius:4px;margin:8px 0 2px;overflow:hidden}.cbar i{display:block;height:100%;background:var(--b);border-radius:4px}.cfs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.cf{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--mut);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:3px 8px 3px 5px}.cf .ck{display:inline-block;width:13px;height:13px;border-radius:4px;border:1px solid #3a465a;font-size:10px;line-height:12px;text-align:center}.cf.on{color:var(--ink)}.cf.on .ck{background:var(--b);border-color:var(--b);color:#fff}.cf:hover{border-color:var(--b)}.tbtn.off{background:#1f2939;color:var(--mut);pointer-events:none}.hist{display:inline-block;margin-top:8px;font-size:12px;font-weight:600;color:var(--b);text-decoration:none}.hist:hover{text-decoration:underline}.rbtn{display:inline-block;margin-top:9px;background:rgba(251,191,36,.12);border:1px solid rgba(251,191,36,.45);color:var(--a);font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.rbtn:hover{background:rgba(251,191,36,.2)}.tbtn{position:absolute;top:13px;right:14px;background:#3b82f6;color:#fff;font-size:12px;font-weight:650;padding:6px 12px;border-radius:9px;text-decoration:none}.tbtn:hover{background:#2563eb}.hl{margin:14px 0 8px!important}.hgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.hb{display:flex;flex-direction:column;align-items:center;gap:3px;background:#0f1520;border:1px solid var(--line);border-radius:14px;padding:11px 6px 10px;text-decoration:none;color:var(--ink);text-align:center;transition:border-color .15s,background .15s}.hb:hover{border-color:var(--b);background:#152034}.hb svg{width:22px;height:22px;margin-bottom:2px}.hb b{font-size:12.5px;font-weight:650}.hb small{font-size:11px;color:var(--mut)}.hnote{font-size:11.5px;color:var(--mut);margin:10px 2px 8px;line-height:1.4}.foot{display:flex;justify-content:space-between;color:#5d6678;font-size:11.5px;margin-top:12px;padding:0 4px;gap:12px}
 .bill{grid-column:span 12;display:flex;align-items:center;gap:16px;padding:14px 20px;border-left:4px solid var(--a)}.bill.r{border-left-color:var(--r)}.bill.t{border-left-color:var(--b)}
 .bill svg{width:26px;height:26px;flex:none}.bill .bt{font-size:15px;font-weight:650}.bill .bs{font-size:12.5px;color:var(--mut);margin-top:2px}
 .bill .bact{margin-left:auto;display:flex;align-items:center;gap:14px;flex:none}.bill .bph{font-size:12.5px;color:var(--mut)}.bill .bph b{color:var(--ink)}
@@ -3265,6 +3276,15 @@ $billBanner
       var on = (c.skipped || []).indexOf(f) < 0;
       el.className = 'cf' + (on ? ' on' : ''); el.firstChild.innerHTML = on ? '&#10003;' : '';
     });
+    var cx = document.getElementById('cloudExtra');
+    if (cx) {
+      var L = [], esc = function (t) { var d = document.createElement('div'); d.textContent = t || ''; return d.innerHTML; };
+      if (c.restore && c.restore.active) { L.push('<span class="cx b">' + esc(c.restore.message) + '</span> <span class="cx">' + c.restore.doneGB + ' of ' + c.restore.totalGB + ' GB</span>'); }
+      if (c.warning) { L.push('<span class="cx r">Many files changed at once \u00b7 we have been alerted</span>'); }
+      if (c.external && c.external.enabled) { L.push(c.external.state === 'ok' ? '<span class="cx">Backup drive: up to date \u00b7 ' + esc(when(c.external.lastCopy)) + '</span>' : '<span class="cx a">Backup drive: ' + esc(c.external.message) + '</span>'); }
+      if (c.tested && c.tested.at) { L.push(c.tested.ok ? '<span class="cx g">\u2713 Backup tested and working</span>' : '<span class="cx a">Backup test found a problem</span>'); }
+      cx.innerHTML = L.join('<br>');
+    }
     document.getElementById('cloudDot').className = 'dot ' + st;
     document.getElementById('cloudNote').textContent = note;
   }
@@ -4727,6 +4747,8 @@ function Invoke-Key([string]$k) {
             break
         }
         'cloudfind' { if (Test-Cloud) { Show-CloudFind }; break }
+        'clouddeleted' { if (Test-Cloud) { Show-CloudFind -Deleted }; break }
+        'clouddrive' { Open-CloudDrive; break }
         'cloudopen' { if ($script:cloudWin -and -not $script:cloudWin.IsDisposed) { $script:cloudWin.Activate() } else { Show-CloudWindow }; break }
         'cloudtoggle-*' {
             if (Test-Cloud) {
@@ -5771,6 +5793,27 @@ function Update-CloudBg($f) {
 }
 
 # builds (or rebuilds) the window's contents from status.json
+function Add-CloudDriveTile($f, $s, $M, $y, $IW, $TP, $mf, $measure) {
+    $e = $s.external
+    [void](New-Label $f 'BACKUP DRIVE' (Font 'Segoe UI Semibold' 7.5) $script:Green ($M + 2) $y); $y += 18
+    $st = [string]$e.state
+    $line = switch ($st) {
+        'ok'      { "Up to date $($script:Dot) last copy $(Get-CloudTime ([string]$e.lastCopy))" }
+        'missing' { [string]$e.message }
+        'paused'  { [string]$e.message }
+        default   { [string]$e.message }
+    }
+    $col = if ($st -eq 'ok') { $script:Ink } elseif ($st -in 'full', 'error') { $script:Amber } else { $script:Muted }
+    $h = & $measure $line $mf ($IW - 2 * $TP - 120)
+    $th = [math]::Max(50, $h + 2 * $TP)
+    Add-CloudTile $M $y $IW $th
+    [void](New-Label $f $line $mf $col ($M + $TP) ($y + $TP) ($IW - 2 * $TP - 120) $h)
+    if ($e.drive -and $st -ne 'missing') {
+        $ob = New-CloudButton $f 'Open drive' ($M + $IW - 112) ($y + [int](($th - 32) / 2)) 100 $false $true 32
+        $ob.add_Click({ Open-CloudDrive })
+    }
+    $y + $th + 12
+}
 function Render-Cloud {
     $f = $script:cloudWin
     if (-not $f -or $f.IsDisposed) { return }
@@ -5835,6 +5878,27 @@ function Render-Cloud {
     }
     $y += $heroH + 12
 
+    # full restore in progress (new / rebuilt PC)
+    if ($s.restore -and $s.restore.active) {
+        [void](New-Label $f 'RESTORING YOUR FILES' (Font 'Segoe UI Semibold' 7.5) $script:Blue ($M + 2) $y); $y += 18
+        Add-CloudTile $M $y $IW 74
+        $pc = 0; [void][int]::TryParse([string]$s.restore.percent, [ref]$pc)
+        [void](New-Label $f ([string]$s.restore.message) (Font 'Segoe UI Semibold' 9.5) $script:Ink ($M + $TP) ($y + 10) ($IW - 2 * $TP) 20)
+        [void](New-Label $f ("{0} of {1} GB $($script:Dot) you can keep using your computer" -f $s.restore.doneGB, $s.restore.totalGB) (Font 'Segoe UI' 8.5) $script:Muted ($M + $TP) ($y + 32) ($IW - 2 * $TP) 18)
+        $tr = New-Object System.Windows.Forms.Panel; $tr.SetBounds(($M + $TP), ($y + 56), ($IW - 2 * $TP), 8); $tr.BackColor = Hex '#1F2939'
+        $fl = New-Object System.Windows.Forms.Panel; $fl.SetBounds(0, 0, [int](($IW - 2 * $TP) * [math]::Min(100, $pc) / 100), 8); $fl.BackColor = $script:Blue
+        $tr.Controls.Add($fl); $f.Controls.Add($tr)
+        $y += 74 + 12
+    }
+    # ransomware warning
+    if ($s.warning) {
+        $wm = "We noticed a lot of your files changed at once. That can be a sign of a virus. $(Company) has been alerted, and your older backups are protected. Please call $(Phone) before opening any more files."
+        $h = & $measure $wm $mf ($IW - 2 * $TP)
+        Add-CloudTile $M $y $IW ($h + 2 * $TP)
+        [void](New-Label $f $wm $mf $script:Red ($M + $TP) ($y + $TP) ($IW - 2 * $TP) $h)
+        $y += $h + 2 * $TP + 12
+    }
+
     if ($pending) {
         # ---------------- DELETE PENDING (7 days): explain + cancel ----------------
         $msg = "You asked to permanently delete this computer's cloud backup. Backups have stopped. On $($delAt.ToString('dddd, MMMM d')) your backed-up files will be deleted from $(Company)'s servers and can't be brought back. Changed your mind? Cancel below and nothing is lost."
@@ -5873,6 +5937,7 @@ function Render-Cloud {
             }
         })
         $y += 52
+        if ($s.external -and $s.external.enabled) { $y = Add-CloudDriveTile $f $s $M $y $IW $TP $mf $measure }
     } else {
         # ---------------- ON ----------------
         if (([string]$s.state -in @('full', 'over', 'error')) -and $s.message) {
@@ -5898,6 +5963,11 @@ function Render-Cloud {
             $fill.BackColor = $(if ($lvl -eq 2) { $script:Red } elseif ($lvl -eq 1 -or $used -ge $cap * 0.9) { $script:Amber } else { $script:Blue })
             $track.Controls.Add($fill); $f.Controls.Add($track)
             $y += 62 + 14
+        }
+
+        if ($s.tested -and $s.tested.at) {
+            $tok = [bool]$s.tested.ok
+            [void](New-Label $f ($(if ($tok) { [string][char]0x2713 + ' Backup tested and working ' + $script:Dot + ' ' + (Get-CloudTime ([string]$s.tested.at)) } else { 'Backup test found a problem - ' + (Company) + ' has been told' })) (Font 'Segoe UI' 8.5) $(if ($tok) { $script:Green } else { $script:Amber }) ($M + 2) ($y - 8)); $y += 16
         }
 
         # what gets backed up
@@ -5934,6 +6004,9 @@ function Render-Cloud {
             $ry += 28
         }
         $y += $rowsH + 12
+
+        # backup drive (plain copy on the client's own USB drive)
+        if ($s.external -and $s.external.enabled) { $y = Add-CloudDriveTile $f $s $M $y $IW $TP $mf $measure }
 
         # find a file + more room
         $half = [int](($IW - 10) / 2)
@@ -6029,8 +6102,15 @@ function Get-CloudAnswer([string]$name) {
     try { if (Test-Path $p) { return (Get-Content $p -Raw -ErrorAction Stop | ConvertFrom-Json) } } catch { }
     $null
 }
-function Show-CloudFind {
-    if ($script:cloudFind -and -not $script:cloudFind.IsDisposed) { $script:cloudFind.Activate(); return }
+# opens the client's Bliss Backup drive in File Explorer (plain files - no special program needed)
+function Open-CloudDrive {
+    $s = Get-CloudStatus; $d = ''; if ($s.external) { $d = [string]$s.external.drive }
+    $p = if ($d) { Join-Path "$d\" "Bliss Backup\$env:COMPUTERNAME" } else { '' }
+    if ($p -and (Test-Path $p)) { Start-Process explorer.exe "`"$p`"" }
+    else { [void](Show-Dialog 'Backup drive not plugged in' "Plug in your backup drive, wait a few seconds, and try again. Your files are in the 'Bliss Backup' folder on it." @('OK')) }
+}
+function Show-CloudFind([switch]$Deleted) {
+    if ($script:cloudFind -and -not $script:cloudFind.IsDisposed) { $script:cloudFind.Activate(); if ($Deleted -and $script:cfUi) { & $script:cfUi.DoDeleted }; return }
     $f = New-Object System.Windows.Forms.Form
     $f.FormBorderStyle = 'None'; $f.StartPosition = 'CenterScreen'; $f.BackColor = $script:Bg; $f.KeyPreview = $true; $f.ShowInTaskbar = $true
     $f.Text = 'Bliss Cloud - Find a file or folder'; $f.ClientSize = New-Object System.Drawing.Size(600, 506)
@@ -6044,9 +6124,11 @@ function Show-CloudFind {
     $x.add_MouseEnter({ $this.BackColor = Hex '#C42B1C'; $this.ForeColor = $script:White }); $x.add_MouseLeave({ $this.BackColor = $script:Bg; $this.ForeColor = $script:Ink })
     $x.add_Click({ $this.FindForm().Close() }); $f.Controls.Add($x)
     $q = New-Object System.Windows.Forms.TextBox
-    $q.Font = Font 'Segoe UI' 11; $q.SetBounds(20, 70, 444, 28); $q.BackColor = $script:Tile; $q.ForeColor = $script:Ink; $q.BorderStyle = 'FixedSingle'
+    $q.Font = Font 'Segoe UI' 11; $q.SetBounds(20, 70, 300, 28); $q.BackColor = $script:Tile; $q.ForeColor = $script:Ink; $q.BorderStyle = 'FixedSingle'
     $f.Controls.Add($q)
-    $sb = New-CloudButton $f 'Search' 474 68 106 $true $true 32
+    $sb = New-CloudButton $f 'Search' 330 68 100 $true $true 32
+    $db = New-CloudButton $f 'Recently deleted' 440 68 140 $false $true 32
+    $tt2 = New-Object System.Windows.Forms.ToolTip; $tt2.SetToolTip($db, 'Files and folders deleted in the last 30 days')
     $lv = New-Object System.Windows.Forms.ListView
     $lv.View = 'Details'; $lv.FullRowSelect = $true; $lv.MultiSelect = $false; $lv.HideSelection = $false; $lv.HeaderStyle = 'Nonclickable'
     $lv.SetBounds(20, 112, 560, 270); $lv.BackColor = $script:Tile; $lv.ForeColor = $script:Ink; $lv.BorderStyle = 'None'; $lv.Font = Font 'Segoe UI' 9.5
@@ -6078,7 +6160,7 @@ function Show-CloudFind {
     $st = New-Label $f '' (Font 'Segoe UI' 9) $script:Muted 20 428 440 36
     $rb = New-CloudButton $f 'Restore' 474 392 106 $true $false 34
     [void](New-Label $f 'Restored files and folders go into a "Restored files" folder there. Nothing is overwritten.' (Font 'Segoe UI' 8) $script:Dim 20 474 560 18)
-    $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; Dest = $dd; FindId = ''; RestoreId = '' }
+    $script:cfUi = @{ Form = $f; Q = $q; List = $lv; Status = $st; Restore = $rb; Search = $sb; Dest = $dd; FindId = ''; RestoreId = ''; DoDeleted = $null }
     & $fill
     $dd.add_DropDown($fill)   # plugged in a drive after opening? it shows up when the list is opened
     $doSearch = {
@@ -6089,6 +6171,15 @@ function Show-CloudFind {
         $u.Restore.Enabled = $false; $u.Restore.BackColor = Hex '#1F2939'
         [void](Send-CloudRequest @{ action = 'find'; query = $t; id = $u.FindId })
     }
+    $doDeleted = {
+        $u = $script:cfUi
+        $u.FindId = [guid]::NewGuid().ToString('N').Substring(0, 10); $u.RestoreId = ''
+        $u.List.Items.Clear(); $u.Status.ForeColor = $script:Muted; $u.Status.Text = 'Looking for files deleted in the last 30 days... this can take a minute or two.'
+        $u.Restore.Enabled = $false; $u.Restore.BackColor = Hex '#1F2939'
+        [void](Send-CloudRequest @{ action = 'deleted'; id = $u.FindId })
+    }
+    $script:cfUi.DoDeleted = $doDeleted
+    $db.add_Click($doDeleted)
     $sb.add_Click($doSearch)
     $q.add_KeyDown({ if ($_.KeyCode -eq 'Enter') { $_.SuppressKeyPress = $true; & $doSearch } }.GetNewClosure())
     $lv.add_SelectedIndexChanged({ $u = $script:cfUi; $on = ($u.List.SelectedItems.Count -gt 0 -and -not $u.RestoreId); $u.Restore.Enabled = $on; $u.Restore.BackColor = $(if ($on) { $script:Blue } else { Hex '#1F2939' }); $u.Restore.ForeColor = $(if ($on) { $script:White } else { $script:Muted }) })
@@ -6115,14 +6206,14 @@ function Show-CloudFind {
                         $it = New-Object System.Windows.Forms.ListViewItem([string]$r.name)
                         $isF = ([string]$r.type -eq 'dir')
                         [void]$it.SubItems.Add($(if ($isF) { 'Folder' } else { 'File' }))
-                        [void]$it.SubItems.Add($(if ($isF) { 'as of ' + ([datetime]$v.modified).ToString('MMM d, h:mm tt') } else { ([datetime]$v.modified).ToString('MMM d, yyyy h:mm tt') }))
+                        [void]$it.SubItems.Add($(if ($r.deleted) { 'deleted after ' + ([datetime]$v.modified).ToString('MMM d') } elseif ($isF) { 'as of ' + ([datetime]$v.modified).ToString('MMM d, h:mm tt') } else { ([datetime]$v.modified).ToString('MMM d, yyyy h:mm tt') }))
                         if ($isF) { $it.ForeColor = Hex '#9CC9FF' }
                         [void]$it.SubItems.Add([string]$r.folder)
                         $it.Tag = [int]$v.n; [void]$u.List.Items.Add($it); $c++
                     }
                 }
                 $u.Status.ForeColor = $script:Muted
-                $u.Status.Text = if ($c) { "Found $(@($a.results).Count) match(es). Each line is a saved version - pick one and click Restore. Folders come back with everything inside." } else { [string]$a.message }
+                $u.Status.Text = if ($c -and [string]$a.mode -eq 'deleted') { "$c deleted item(s) you can get back. Pick one and click Restore." } elseif ($c) { "Found $(@($a.results).Count) match(es). Each line is a saved version - pick one and click Restore. Folders come back with everything inside." } else { [string]$a.message }
             }
         }
         if ($u.RestoreId) {
@@ -6146,6 +6237,7 @@ function Show-CloudFind {
     $script:cloudFind = $f
     $f.add_Shown({ try { [void](Set-WinCorners $this) } catch { }; $script:cfUi.Q.Focus() })
     $f.Show(); $f.Activate()
+    if ($Deleted) { & $doDeleted }
 }
 function Show-CloudWindow {
     if (-not (Test-Cloud)) { Open-Dashboard; return }
@@ -6659,7 +6751,7 @@ function Poll-Web {
                     $site = Get-HttpHost $buf $len
                     # dashboard buttons: GET /bliss/<token>/<action> on 127.84.80.1
                     $req = if ($len -gt 0) { [Text.Encoding]::ASCII.GetString($buf, 0, $len) } else { '' }
-                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing|cloudnow|cloudopen|cloudtoggle-Music|cloudtoggle-Videos|cloudtoggle-Downloads|cloudfind) ') {
+                    if ($site -eq '127.84.80.1' -and $req -match '^GET /bliss/([a-f0-9]{32})/(scan|netfix|chat|remote|restart|assist|billing|cloudnow|cloudopen|cloudtoggle-Music|cloudtoggle-Videos|cloudtoggle-Downloads|cloudfind|clouddeleted|clouddrive) ') {
                         $tk = ''; try { $tk = (Get-Content (Join-Path $env:ProgramData 'SWATPC\ui-token.txt') -Raw -ErrorAction Stop).Trim() } catch { }
                         if ($tk -and $Matches[1] -eq $tk -and -not $script:actQueue.Contains($Matches[2])) { $script:actQueue.Add($Matches[2]) }
                         $body = [Text.Encoding]::UTF8.GetBytes('<!DOCTYPE html><html><body></body></html>')
