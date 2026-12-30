@@ -27,7 +27,7 @@ param(
     [string]$Root = "$env:ProgramData\SWATPC-Service",
     [string]$ReportDir = "$env:PUBLIC\Desktop"
 )
-$ToolVersion = '1.0.1'
+$ToolVersion = '1.0.2'
 $Company = 'SWAT PC'; $Phone = '(661) 327-9282'; $Site = 'www.swatpc.com'
 $ListUrl = 'https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklist/refs/heads/main/blocklist.txt'
 $TaskRun = 'SWATPC Bench Service'; $TaskWin = 'SWATPC Bench Service Window'
@@ -74,6 +74,23 @@ function Test-RestartNeeded {
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired') -or
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
 }
+# rough minutes a step normally takes; also sizes the overall bar
+function Get-Weight($s, [int]$i) { if ($s.demo) { 0.08 } elseif ($Plan[$i][0] -eq 'scan' -and $s.scan -eq 'Quick') { 3 } else { [double]$Plan[$i][3] } }
+function Get-Progress($s) {
+    # step number, seconds in the current step, estimated minutes left (from typical times, corrected by the step's own percentage)
+    $left = 0.0; $n = 0; $in = 0.0
+    for ($i = 0; $i -lt $s.steps.Count; $i++) {
+        $w = Get-Weight $s $i; $st = $s.steps[$i].status
+        if ($st -eq 'wait') { $left += $w }
+        elseif ($st -eq 'run') {
+            $n = $i + 1; if ($s.stepAt) { $in = ((Get-Date) - [datetime]$s.stepAt).TotalSeconds }
+            $m = $in / 60; $byTime = [math]::Max($w - $m, [math]::Max($w * 0.1, $m * 0.15))
+            if ([int]$s.pct -ge 10) { $byPct = [math]::Min($m * (100 - $s.pct) / $s.pct, $w * 3); $left += ($byTime * (100 - $s.pct) / 100 + $byPct) / 2 } else { $left += $byTime }
+        }
+    }
+    $t = $(if ($left -lt 1) { 'less than a minute left' } elseif ($left -lt 10) { "about $([math]::Ceiling($left)) min left" } elseif ($left -lt 60) { "about $([math]::Ceiling($left / 5) * 5) min left" } else { 'about {0:0.#} hours left' -f ([math]::Round($left * 2 / 60) / 2) })
+    [pscustomobject]@{ Step = $n; In = $in; Left = $t }
+}
 function Get-ReportPath { Join-Path $ReportDir "SWAT PC Service Report - $env:COMPUTERNAME.html" }
 # Keep the PC awake while this process runs. No power setting is changed.
 function Set-Awake([switch]$Screen) {
@@ -115,6 +132,8 @@ function Start-Launch {
     }
     $me = [IO.File]::ReadAllText($PSCommandPath)
     foreach ($t in $TaskWin, $TaskRun) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
+    # a finished window left open from an earlier job would keep the new one from showing
+    foreach ($w in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Self) -and $_.CommandLine -match '-Mode Window' })) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
     # always start from a fresh folder that only administrators can write to (these scripts run as SYSTEM)
     if (Test-Path $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
     New-Item -ItemType Directory -Path $Root | Out-Null
@@ -152,7 +171,7 @@ function Show-Status {
     }
     Write-Output "SWAT PC bench service v$($s.version) | $($s.pc) | started $($s.started) | $(if ($s.done) { "FINISHED $($s.finished)" } else { "RUNNING, $($s.overall)%" })"
     foreach ($x in $s.steps) { Write-Output ('[{0,-4}] {1,-26} {2,-8} {3}' -f $x.status.ToUpper(), $x.name, $(if ($x.secs) { Format-Secs $x.secs }), $x.detail) }
-    if (-not $s.done) { Write-Output "Now: $($s.now)" }
+    if (-not $s.done) { $g = Get-Progress $s; Write-Output "Now: step $($g.Step) of $($s.steps.Count)$(if ($s.pct -ge 0) { ", $($s.pct)% of this step" }), $(Format-Secs $g.In) in, $($g.Left) (estimate) - $($s.now)" }
     $left = @(); if (Test-Path $Root) { $left += 'folder' }; if (Get-ScheduledTask -TaskName "$TaskRun*" -ErrorAction SilentlyContinue) { $left += 'scheduled task' }
     if ($s.done) { Write-Output "Tool left on PC: $(if ($left) { $left -join ', ' } else { 'nothing' }) | Restart needed: $(if ($s.restart) { 'yes' } else { 'no' })" }
 }
@@ -183,10 +202,10 @@ $Plan = @(
     @('memory',   'Memory and crash check', 'Looked for blue screens and signs of bad memory', 1),
     @('startup',  'Startup programs',       'Reviewed what starts with Windows', 1),
     @('temp',     'Temporary files',        'Cleared old temporary files and browser cache', 2),
-    @('dism',     'Windows image repair',   'Checked and repaired the files Windows uses to fix itself', 8),
+    @('dism',     'Windows image repair',   'Checked and repaired the files Windows uses to fix itself', 20),
     @('sfc',      'System file check',      'Checked every protected Windows file', 8),
     @('cleanup',  'Deep disk cleanup',      'Removed old update files and other leftovers', 10),
-    @('scan',     'Virus scan',             'Scanned the computer for viruses', 45),
+    @('scan',     'Virus scan',             'Scanned the computer for viruses', 90),
     @('updates',  'Windows updates',        'Checked for updates still waiting to install', 2),
     @('final',    'Final health check',     'Confirmed protection, storage and drivers at the end', 1)
 )
@@ -194,7 +213,7 @@ function New-Job {
     $script:S = [pscustomobject]@{
         version = $ToolVersion; pc = $env:COMPUTERNAME; client = $Client; problem = $Problem; work = $Work; scan = $Scan; demo = [bool]$Demo
         started = (Get-Date).ToString('s'); updated = ''; finished = ''; done = $false; restart = $false
-        overall = 0; now = 'Starting...'; pct = -1; child = 0; childName = ''; report = ''; freed = [int64]0; threats = -1; notes = @(); facts = $null
+        overall = 0; stepAt = ''; now = 'Starting...'; pct = -1; child = 0; childName = ''; report = ''; freed = [int64]0; threats = -1; notes = @(); facts = $null
         steps = @($Plan | ForEach-Object { [pscustomobject]@{ id = $_[0]; name = $_[1]; about = $_[2]; status = 'wait'; detail = ''; secs = 0; tries = 0 } })
     }
     Save-State
@@ -207,7 +226,7 @@ function Pct([double]$p) { $n = [int][math]::Max(0, [math]::Min(100, $p)); if ($
 function Update-Overall {
     $tot = 0; $dn = 0.0
     for ($i = 0; $i -lt $Plan.Count; $i++) {
-        $w = $Plan[$i][3]; $tot += $w; $st = $script:S.steps[$i]
+        $w = Get-Weight $script:S $i; $tot += $w; $st = $script:S.steps[$i]
         if ($st.status -notin 'wait', 'run') { $dn += $w } elseif ($st.status -eq 'run' -and $script:S.pct -gt 0) { $dn += $w * $script:S.pct / 100 }
     }
     $script:S.overall = [int][math]::Floor(100 * $dn / $tot)
@@ -218,7 +237,7 @@ function Invoke-Step([string]$id, [scriptblock]$body) {
     if ($st.status -notin 'wait', 'run') { return }        # finished before a restart
     $st.tries = [int]$st.tries + 1
     if ($st.tries -gt 2) { $st.status = 'warn'; $st.detail = 'Did not finish - the PC restarted during this step'; Update-Overall; Save-State; return }
-    $st.status = 'run'; $script:S.pct = -1; Update-Overall
+    $st.status = 'run'; $script:S.pct = -1; $script:S.stepAt = (Get-Date).ToString('s'); Update-Overall
     Say "--- $($st.name)"
     $t0 = Get-Date
     try {
@@ -710,10 +729,11 @@ function Start-Window {
         & $txt "$who  -  $(Format-Secs ($end - [datetime]$s.started).TotalSeconds)" $F.n $C.mut 400 46 580 22 'Right'
         # overall progress
         & $box $C.tile 20 96 960 78
-        $cur = $s.steps | Where-Object { $_.status -eq 'run' } | Select-Object -First 1
-        $left = $(if ($s.done) { $(if ($s.restart) { 'All done. Restart this computer once to finish.' } else { 'All done.' }) } elseif ($cur) { "$($cur.name)$(if ($s.pct -ge 0) { "  $($s.pct)%" })" } else { 'Working...' })
-        & $txt $left $F.b $C.ink 36 104 760 22 'Left'; & $txt "$($s.overall)%" $F.b $C.ink 860 104 104 22 'Right'
-        & $txt $(if ($s.done) { 'The report is on the desktop. You can close this window.' } else { $s.now }) $F.s $C.mut 36 126 928 20 'Left'
+        $cur = $s.steps | Where-Object { $_.status -eq 'run' } | Select-Object -First 1; $pg = Get-Progress $s
+        $left = $(if ($s.done) { $(if ($s.restart) { 'All done. Restart this computer once to finish.' } else { 'All done.' }) } elseif ($cur) { "Step $($pg.Step) of $($s.steps.Count): $($cur.name)  -  $(if ($s.pct -ge 0) { "$($s.pct)% of this step" } else { 'working' }), $(Format-Secs $pg.In) so far" } else { 'Working...' })
+        & $txt $left $F.b $C.ink 36 104 760 22 'Left'; & $txt "$($s.overall)% overall" $F.b $C.ink 804 104 160 22 'Right'
+        & $txt $(if ($s.done) { 'The report is on the desktop. You can close this window.' } else { $s.now }) $F.s $C.mut 36 126 700 20 'Left'
+        if (-not $s.done -and $cur) { & $txt "Estimate: $($pg.Left)" $F.n $C.run 744 126 220 20 'Right' }
         & $box $C.line 36 154 928 8; & $box $(if ($s.done) { $C.ok } else { $C.run }) 36 154 ([int](928 * $s.overall / 100)) 8
         # tasks
         & $box $C.tile 20 186 500 440; & $box $C.tile 532 186 448 440; & $txt 'Live details' $F.b $C.ink 544 194 300 22 'Left'
@@ -724,6 +744,7 @@ function Start-Window {
             $br.Dispose()
             & $txt $x.name $(if ($x.status -eq 'run') { $F.b } else { $F.n }) $(if ($x.status -eq 'wait') { $C.mut } else { $C.ink }) 56 $y 160 28 'Left'
             $r = $(switch ($x.status) { 'wait' { '' } 'run' { 'Working...' } default { $x.detail } })
+            if ($x.status -eq 'run' -and $s.pct -ge 0) { $r = "Working... $($s.pct)%" }
             & $txt $r $F.s $(if ($x.status -in 'warn', 'fail') { $col } else { $C.mut }) 222 $y 228 28 'Left'
             & $txt $(if ($x.secs) { Format-Secs $x.secs }) $F.s $C.mut 452 $y 58 28 'Right'
             $y += 28.4; $y = [int]$y
@@ -732,7 +753,7 @@ function Start-Window {
     })
     $tm = New-Object Windows.Forms.Timer; $tm.Interval = 1000
     $tm.Add_Tick({
-        $script:Tick++
+        $script:Tick++; if ($script:Tick -eq 6) { $script:Win.TopMost = $false }
         try { if ($script:AwakeType) { [void]$script:AwakeType::SetThreadExecutionState($script:AwakeFlags) } } catch { }
         if (-not ($script:St -and $script:St.done)) {
             if (Test-Path $StateFile) { $n = Read-State; if ($n) { $script:St = $n; $script:LastSeen = Get-Date } }
@@ -747,6 +768,8 @@ function Start-Window {
         }
         $script:Cv.Invalidate()
     })
+    # open in front of whatever is on screen, then behave like a normal window
+    $win.TopMost = $true; $win.Add_Shown({ $script:Win.Activate() })
     $tm.Start()
     [void]$win.ShowDialog()
     $tm.Dispose(); $mtx.ReleaseMutex()
