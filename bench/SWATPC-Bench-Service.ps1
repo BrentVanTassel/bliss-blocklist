@@ -27,7 +27,7 @@ param(
     [string]$Root = "$env:ProgramData\SWATPC-Service",
     [string]$ReportDir = "$env:PUBLIC\Desktop"
 )
-$ToolVersion = '1.0.0'
+$ToolVersion = '1.0.1'
 $Company = 'SWAT PC'; $Phone = '(661) 327-9282'; $Site = 'www.swatpc.com'
 $ListUrl = 'https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklist/refs/heads/main/blocklist.txt'
 $TaskRun = 'SWATPC Bench Service'; $TaskWin = 'SWATPC Bench Service Window'
@@ -689,11 +689,13 @@ function Start-Window {
     $cv = New-Object Windows.Forms.Panel; $cv.SetBounds(0, 0, 1000, 690); $cv.BackColor = $C.bg
     $cv.GetType().GetProperty('DoubleBuffered', [Reflection.BindingFlags]'NonPublic,Instance').SetValue($cv, $true, $null)
     $lg = New-Object Windows.Forms.TextBox; $lg.Multiline = $true; $lg.ReadOnly = $true; $lg.ScrollBars = 'Vertical'; $lg.BorderStyle = 'None'; $lg.BackColor = $C.tile; $lg.ForeColor = $C.mut
-    $lg.Font = New-Object Drawing.Font('Consolas', 9); $lg.SetBounds(544, 224, 424, 392); $lg.TabStop = $false
+    $lg.Font = New-Object Drawing.Font('Consolas', 9); $lg.SetBounds(0, 0, 444, 392); $lg.TabStop = $false
+    # the wider box pushes Windows' white scroll bar out of view; the mouse wheel still scrolls
+    $lp = New-Object Windows.Forms.Panel; $lp.SetBounds(544, 224, 424, 392); $lp.BackColor = $C.tile; $lp.Controls.Add($lg)
     $bt = New-Object Windows.Forms.Button; $bt.Text = 'Open report'; $bt.FlatStyle = 'Flat'; $bt.FlatAppearance.BorderSize = 0; $bt.BackColor = Hex '#3B82F6'; $bt.ForeColor = [Drawing.Color]::White; $bt.Font = $F.b
     $bt.SetBounds(848, 638, 132, 34); $bt.Visible = $false
     $bt.Add_Click({ if ($script:St.report) { Start-Process $script:St.report } })
-    $win.Controls.Add($lg); $win.Controls.Add($bt); $win.Controls.Add($cv)
+    $win.Controls.Add($lp); $win.Controls.Add($bt); $win.Controls.Add($cv)
     $script:Cv = $cv; $script:Lg = $lg; $script:Bt = $bt; $script:Win = $win
 
     $cv.Add_Paint({
