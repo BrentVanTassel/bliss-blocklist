@@ -132,6 +132,8 @@ function Start-Launch {
     }
     $me = [IO.File]::ReadAllText($PSCommandPath)
     foreach ($t in $TaskWin, $TaskRun) { Unregister-ScheduledTask -TaskName $t -Confirm:$false -ErrorAction SilentlyContinue }
+    # a finished window left open from an earlier job would keep the new one from showing
+    foreach ($w in @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($Self) -and $_.CommandLine -match '-Mode Window' })) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
     # always start from a fresh folder that only administrators can write to (these scripts run as SYSTEM)
     if (Test-Path $Root) { Remove-Item -LiteralPath $Root -Recurse -Force }
     New-Item -ItemType Directory -Path $Root | Out-Null
