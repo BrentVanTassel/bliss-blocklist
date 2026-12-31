@@ -27,7 +27,7 @@ param(
     [string]$Root = "$env:ProgramData\SWATPC-Service",
     [string]$ReportDir = "$env:PUBLIC\Desktop"
 )
-$ToolVersion = '1.0.2'
+$ToolVersion = '1.0.3'
 $Company = 'SWAT PC'; $Phone = '(661) 327-9282'; $Site = 'www.swatpc.com'
 $ListUrl = 'https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklist/refs/heads/main/blocklist.txt'
 $TaskRun = 'SWATPC Bench Service'; $TaskWin = 'SWATPC Bench Service Window'
@@ -296,6 +296,10 @@ function Step-Defs {
     Say "Current definitions $before - checking for newer"
     $r = Invoke-Tool "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" @('-SignatureUpdate') 8 'Definition update'
     $after = Get-MpComputerStatus
+    if ($after.AntivirusSignatureVersion -eq $before -and ($r.Code -ne 0 -or $after.AntivirusSignatureAge -gt 1)) {
+        Say 'That did not work - trying again straight from Microsoft'
+        $r = Invoke-Tool "$env:ProgramFiles\Windows Defender\MpCmdRun.exe" @('-SignatureUpdate', '-MMPC') 8 'Definition update'; $after = Get-MpComputerStatus
+    }
     if ($after.AntivirusSignatureVersion -ne $before) { return "Updated to $($after.AntivirusSignatureVersion)" }
     if ($r.TimedOut -or $after.AntivirusSignatureAge -gt 2) { return "WARN: definitions are $($after.AntivirusSignatureAge) day(s) old and did not update" }
     "Already current ($before)"
@@ -566,7 +570,8 @@ function Step-Cleanup {
     Say 'Clearing out replaced Windows update files'
     $r = Invoke-Tool "$env:windir\System32\dism.exe" @('/Online', '/Cleanup-Image', '/StartComponentCleanup', '/English') 60 'Update file cleanup'
     if ($r.TimedOut) { $late += 'update cleanup was stopped after 60 minutes' } elseif ($r.Code -eq 3010) { $script:S.restart = $true } elseif ($r.Code -ne 0) { $late += "update cleanup returned code $($r.Code)" }
-    [int64]$f = [math]::Max(0, (Get-Free) - $before); $script:S.freed = [int64]$script:S.freed + $f
+    # no [math]::Max here: Windows PowerShell 5.1 treats it as a small whole number and fails above 2 GB
+    [int64]$f = (Get-Free) - $before; if ($f -lt 0) { $f = 0 }; $script:S.freed = [int64]$script:S.freed + $f
     if ($late.Count) { "WARN: $(Format-Size $f) freed; $($late -join '; ')" } else { "$(Format-Size $f) freed" }
 }
 function Step-Scan {
@@ -655,7 +660,7 @@ h2{font-size:16px;margin:22px 2px 10px}
 <div class="top"><img alt="$Company" src="data:image/png;base64,$LogoB64"><div><b>$(Enc $(if ($s.client) { $s.client } else { $s.pc }))</b>Service report &middot; $($dt.ToString('MMMM d, yyyy'))</div></div>
 $(if ($s.demo) { "<div class='nt a'>Sample report. This was a practice run and nothing was changed.</div>" })
 <div class="tile hero"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--$cls)"><path d="M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5l8-3z"/>$(if ($cls -eq 'g') { '<path d="M8.5 12l2.5 2.5 4.5-5"/>' } else { '<path d="M12 8v5"/><path d="M12 16.5h.01"/>' })</svg><div><h1>$head</h1><p>$sub</p></div></div>
-<div class="tile nums"><div><b>$good/$($s.steps.Count)</b><span>checks clean</span></div><div><b>$threats</b><span>threats in scan</span></div><div><b>$(Format-Size ([int64]$s.freed))</b><span>space cleaned</span></div><div><b>$(Format-Secs ((Get-Date) - $dt).TotalSeconds)</b><span>service time</span></div></div>
+<div class="tile nums"><div><b>$good/$($s.steps.Count)</b><span>checks clean</span></div><div><b>$threats</b><span>threats in scan</span></div><div><b>$(Format-Size ([int64]$s.freed))</b><span>space cleaned</span></div><div><b>$(Format-Secs ($(if ($s.finished) { [datetime]$s.finished } else { Get-Date }) - $dt).TotalSeconds)</b><span>service time</span></div></div>
 $job
 $(if ($notes) { "<h2>Worth knowing</h2>$notes" })
 <h2>What was done</h2>
