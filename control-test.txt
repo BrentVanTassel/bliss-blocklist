@@ -1,0 +1,4 @@
+# Bliss control - TEST copy (temporary branch, deleted after the test). Only 3.11.9 PCs react.
+pause=dns
+versions=3.11.9
+autofix=all
