@@ -1,0 +1,16 @@
+# Bliss control - every Bliss PC (3.11.9 and newer) reads this about every 30 minutes, even when Level can't reach it.
+# It can only pause Bliss or limit its automatic Level fixes. It can't run anything. Keep the first line as it is.
+#
+# pause = none | dns | all
+#   none = normal
+#   dns  = internet filter off on every PC (DNS back to automatic)
+#   all  = Bliss stops making changes: filter off, scam-site + program blocks lifted, no maintenance.
+#          Level, LogMeIn and the Level watch keep running. Set back to none and Bliss puts everything back.
+# versions = leave blank for every PC, or list versions to pause only those, e.g. versions=3.11.9,3.11.10
+# autofix  = all | light | off   what Bliss may do by itself when Level is running but can't connect:
+#   all   = light fixes after 2 h, reinstall Level / pause Bliss after 6 h
+#   light = only the light fixes (DNS cache, filter, proxy/hosts, firewall, restart Level)
+#   off   = no automatic fixes (alerts only)
+pause=none
+versions=
+autofix=all
