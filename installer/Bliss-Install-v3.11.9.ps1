@@ -22,6 +22,8 @@ $BlissVersion = "3.11.9"              # bump this whenever the scripts change
 # 3.11.9: off switch - "Bliss - Pause" / "Bliss - Resume" Level scripts, plus control.txt on GitHub that every PC reads
 #         every 30 min even when Level can't reach it. Level connection fix: if Level is running but not connected while
 #         the internet works, Bliss tries fixes one at a time (light fixes after ReachLightMin, bigger ones after ReachHeavyMin).
+#         Hidden pause/play button for the client (one click on the version number, next to Repair connection): works with
+#         no internet, turns itself back on after ClientPauseHours, and you get an ntfy alert once the PC is online.
 # 3.11.6: a Defender full scan starts right away the first time Bliss runs (or on any PC with no full scan in 30 days).
 # 3.9.30 / 3.11.5: Bliss installs right away even while SentinelOne is still on the PC (no waiting).
 # Order: Bliss first -> then uninstall SentinelOne -> Defender takes over with Bliss already in place.
@@ -104,6 +106,7 @@ $ControlUrl   = "https://raw.githubusercontent.com/BrentVanTassel/bliss-blocklis
 # 3.11.9 Level connection fix: minutes of "internet works but Level is not connected" (PC on and online only)
 $ReachLightMin = 120                # light fixes: DNS cache, filter off, proxy/hosts, firewall, restart Level
 $ReachHeavyMin = 360                # bigger fixes: reinstall Level, then pause all of Bliss
+$ClientPauseHours = 24              # 3.11.9: the client's hidden pause button turns Bliss back on by itself after this long
 
 # ---- Billing notice + walk-in trial (3.10.0) ----
 # PUBLIC Stripe links only. NEVER put a Stripe secret/API key (sk_..., rk_...) in this file, the loader or config.ini.
@@ -245,6 +248,8 @@ $EngineCode = @'
                   scam-site blocks and program blocks lifted, browser notification block lifted, no maintenance. dns = filter only.
                   Level, LogMeIn and the Level watch are never touched. Also set by control.txt (ControlUrl) on GitHub.
   -Task Resume   (3.11.9) undo Pause (and the Level-fix filter hold) and put protection back
+  -Task ClientPause / ClientResume  (3.11.9) the client's hidden pause/play button. Pause = same as Pause all, works offline,
+                  turns itself back on after ClientPauseHours; ntfy alert once online. Play only undoes the client's own pause.
   Billing notice + walk-in trial (3.10.0): checked in Setup (so also daily). Billing=1 in config.ini
                   (Level tag BLISS-BILLING) or a trial near/after its end writes billing-notice.json for the tray.
                   An expired, unconverted trial without the Level agent removes itself (same as -Task Uninstall).
@@ -253,7 +258,7 @@ $EngineCode = @'
   Exit codes: 0 = all OK, 1001 = warnings, 1002 = something failed
 #>
 param(
-    [ValidateSet('Setup','Daily','Weekly','Monthly','Report','Quick','All','Auto','Test','Web','Apps','Tray','Net','NetFix','Lists','FixPrinter','FixSound','FixUpdates','Checkup','Upkeep','LevelWatch','RepairLevel','RemoveRequest','CancelTalk','Ended','MemTest','Uninstall','Pause','Resume')]
+    [ValidateSet('Setup','Daily','Weekly','Monthly','Report','Quick','All','Auto','Test','Web','Apps','Tray','Net','NetFix','Lists','FixPrinter','FixSound','FixUpdates','Checkup','Upkeep','LevelWatch','RepairLevel','RemoveRequest','CancelTalk','Ended','MemTest','Uninstall','Pause','Resume','ClientPause','ClientResume')]
     [string]$Task = 'Auto',
     [ValidateSet('all','dns')]
     [string]$Scope = 'all',
@@ -3826,7 +3831,7 @@ function Invoke-Uninstall {
     }
     Step 'Remote tool review reset' { Remove-Item $ReviewFile, $ReviewAnswers -Force -ErrorAction SilentlyContinue; 'Cleared (asked again if reinstalled)' }
     Step 'Internet filter off' { Reset-AdapterDns; Remove-Item $DnsGuardFile -Force -ErrorAction SilentlyContinue; 'DNS set back to automatic' }
-    Step 'Remove pause + Level fix state' { Remove-Item $PauseFile, $ReachFile, $ControlFile -Force -ErrorAction SilentlyContinue; 'Removed' }
+    Step 'Remove pause + Level fix state' { Remove-Item $PauseFile, $ReachFile, $ControlFile, $PauseAlertFile -Force -ErrorAction SilentlyContinue; 'Removed' }
     Step 'Restore Windows Security icon' { Show-SecurityTrayIcon }
     Step 'Remove Edge nag settings' {
         Remove-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -Name @($QuietEdgeValues | ForEach-Object { $_[0] }) -ErrorAction SilentlyContinue
@@ -3892,10 +3897,11 @@ function Get-RemotePause {
 function Get-PauseState {
     $loc = Read-Json $PauseFile
     $ls = if ($loc -and ([string]$loc.Scope) -in 'all', 'dns') { [string]$loc.Scope } else { '' }
+    if ($ls -and $loc.Until) { $u = $null; try { $u = [datetime][string]$loc.Until } catch { }; if ($u -and (Get-Date) -gt $u) { $ls = '' } }   # client pause ran out
     $rs = Get-RemotePause
     $scope = if ($ls -eq 'all' -or $rs -eq 'all') { 'all' } elseif ($ls -or $rs) { 'dns' } else { '' }
     $by = @()
-    if ($ls) { $by += "$(if ([string]$loc.Source -eq 'auto') { 'Level connection fix' } else { 'Level script' }) ($ls) since $([string]$loc.At)" }
+    if ($ls) { $by += "$(switch ([string]$loc.Source) { 'auto' { 'Level connection fix' } 'client' { 'the client (pause button)' } default { 'Level script' } }) ($ls) since $([string]$loc.At)$(if ($loc.Until) { " until $([string]$loc.Until)" })" }
     if ($rs) { $by += "control file ($rs)" }
     [pscustomobject]@{ Scope = $scope; Local = $ls; Remote = $rs; Label = ($by -join ' + '); Source = $(if ($loc) { [string]$loc.Source } else { '' }) }
 }
@@ -3945,9 +3951,63 @@ function Invoke-Resume {
     Log-Event 2743 Information "Bliss resumed on $env:COMPUTERNAME by a Level script."
     "Resumed$(if (-not $had) { ' (it was not paused)' }) - protection is being put back now"
 }
+$PauseAlertFile = Join-Path $Data 'pause-alert.txt'
+function Invoke-ClientPause {
+    $pz = Get-PauseState
+    if ($pz.Scope -eq 'all') { return "Already paused ($($pz.Label))" }
+    $h = Get-CfgInt 'ClientPauseHours' 24; if ($h -lt 1) { $h = 24 }
+    $until = (Get-Date).AddHours($h)
+    $user = ''; try { $user = (Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).UserName } catch { }
+    # keep a pause SWAT PC already set (e.g. filter-only from Level) so it comes back when the client's pause ends
+    $prev = Read-Json $PauseFile; $prevJson = ''
+    if ($prev -and [string]$prev.Source -ne 'client') { $prevJson = ($prev | ConvertTo-Json -Compress) }
+    ([pscustomobject]@{ Scope = 'all'; Source = 'client'; At = (Get-Date).ToString('s'); Until = $until.ToString('s'); User = [string]$user; Prev = $prevJson }) | ConvertTo-Json | Set-Content $PauseFile -Encoding UTF8
+    $r = Invoke-PauseApply 'all'
+    $msg = "The client pressed the hidden Pause button at $((Get-Date).ToString('h:mm tt MMM d'))$(if ($user) { " (signed in: $user)" }).`n$r.`nBliss turns itself back on at $($until.ToString('h:mm tt MMM d')), or run 'Bliss - Resume' in Level sooner."
+    Log-Event 2744 Warning "The client paused Bliss on $env:COMPUTERNAME until $($until.ToString('g')): $r"
+    # no internet is often WHY they pressed it: the alert waits and goes out from the Level watch once the PC is online
+    if (Test-Online) { Send-Push "Client paused Bliss: $(Get-WhoLabel)" $msg 'default' 'pause_button' }
+    else { Set-Content -Path $PauseAlertFile -Value $msg -Encoding UTF8 }
+    "Paused by the client until $($until.ToString('g')): $r"
+}
+function Restore-PrevPause($loc) {
+    # end the client's pause; put back the pause SWAT PC had set before it, if any
+    if ($loc -and $loc.Prev) { try { ([string]$loc.Prev | ConvertFrom-Json) | ConvertTo-Json | Set-Content $PauseFile -Encoding UTF8; return } catch { } }
+    Remove-Item $PauseFile -Force -ErrorAction SilentlyContinue
+}
+function Invoke-ClientResume {
+    $loc = Read-Json $PauseFile
+    if (-not $loc) { return 'Not paused' }
+    if ([string]$loc.Source -ne 'client') { return "WARN: paused by $(Cfg 'CompanyName' 'SWAT PC') - the client's play button can't change that" }
+    Restore-PrevPause $loc; Remove-Item $PauseAlertFile -Force -ErrorAction SilentlyContinue
+    Log-Event 2746 Information "The client turned Bliss back on (play button) on $env:COMPUTERNAME."
+    Send-Push "Client turned Bliss back on: $(Get-WhoLabel)" 'The client pressed the hidden Play button. Protection is being put back now.' 'low' 'arrow_forward'
+    'Turned back on by the client - protection is being put back now'
+}
+function Sync-ClientPause {
+    # alert that waited for the internet + the client's pause running out
+    if ((Test-Path $PauseAlertFile) -and (Test-Online)) {
+        $t = ''; try { $t = Get-Content $PauseAlertFile -Raw } catch { }
+        Remove-Item $PauseAlertFile -Force -ErrorAction SilentlyContinue
+        if ($t) { Send-Push "Client paused Bliss: $(Get-WhoLabel)" "$($t.Trim())`n(Sent once the PC was back online.)" 'default' 'pause_button' }
+    }
+    $loc = Read-Json $PauseFile
+    if ($loc -and [string]$loc.Source -eq 'client' -and $loc.Until) {
+        $u = $null; try { $u = [datetime][string]$loc.Until } catch { }
+        if ($u -and (Get-Date) -gt $u) {
+            Restore-PrevPause $loc
+            Log-Event 2745 Information "The client's pause on $env:COMPUTERNAME ran out - Bliss is turning its protection back on."
+            Send-Push "Bliss back on (pause ran out): $(Get-WhoLabel)" "The client's pause ran out at $($u.ToString('h:mm tt MMM d')). Protection is being put back now." 'low' 'arrow_forward'
+            if (-not (Get-PauseState).Scope) { Start-ScheduledTask -TaskName 'SWAT PC Bliss' -ErrorAction SilentlyContinue }
+            return 'client pause ran out - protection going back on'
+        }
+    }
+    ''
+}
 function Sync-Control {
+    $cp = ''; try { $cp = Sync-ClientPause } catch { }
     $url = Cfg 'ControlUrl' ''
-    if (-not $url) { return 'No control file set' }
+    if (-not $url) { return "No control file set$(if ($cp) { "; $cp" })" }
     $before = Get-RemotePause
     $got = ''
     $last = Get-StateTime 'ControlCheckedAt'
@@ -3973,7 +4033,7 @@ function Sync-Control {
         }
     }
     $pz = Get-PauseState
-    "$(if ($got) { "$got; " })$(if ($pz.Scope) { "PAUSED: $($pz.Label)" } else { 'not paused' })"
+    "$(if ($cp) { "$cp; " })$(if ($got) { "$got; " })$(if ($pz.Scope) { "PAUSED: $($pz.Label)" } else { 'not paused' })"
 }
 
 # ---------------------------------------------------------------- 3.11.9: Level connection fix
@@ -4530,7 +4590,7 @@ Write-Output ('-' * 78)
 
 # 3.11.9: paused = only the Level watch (and the client's own buttons) run; everything Bliss changes stays lifted
 $PauseNow = Get-PauseState
-if ($PauseNow.Scope -eq 'all' -and $Task -notin 'LevelWatch', 'RepairLevel', 'Pause', 'Resume', 'Uninstall', 'Tray', 'NetFix', 'RemoveRequest', 'CancelTalk', 'Ended') {
+if ($PauseNow.Scope -eq 'all' -and $Task -notin 'LevelWatch', 'RepairLevel', 'Pause', 'Resume', 'ClientPause', 'ClientResume', 'Uninstall', 'Tray', 'NetFix', 'RemoveRequest', 'CancelTalk', 'Ended') {
     Write-Output "Bliss is PAUSED ($($PauseNow.Label)) - nothing else runs. Run 'Bliss - Resume' in Level (or set pause=none in control.txt) to turn it back on."
     try { Write-Output ("Kept lifted: " + (Invoke-PauseApply 'all')) } catch { }
     try { Stop-Transcript | Out-Null } catch { }
@@ -4540,6 +4600,11 @@ if ($PauseNow.Scope -eq 'all' -and $Task -notin 'LevelWatch', 'RepairLevel', 'Pa
 switch ($Task) {
     'Setup'   { Run-Setup }
     'Pause'   { Step 'Pause Bliss' { Invoke-Pause $Scope } }
+    'ClientPause'  { Step 'Pause (client button)' { Invoke-ClientPause } }
+    'ClientResume' {
+        Step 'Play (client button)' { Invoke-ClientResume }
+        if (-not (Get-PauseState).Scope) { Run-Setup; Start-ScheduledTask -TaskName 'SWAT PC Bliss' -ErrorAction SilentlyContinue }
+    }
     'Resume'  {
         Step 'Resume Bliss' { Invoke-Resume }
         if (-not (Get-PauseState).Scope) { Run-Setup; Start-ScheduledTask -TaskName 'SWAT PC Bliss' -ErrorAction SilentlyContinue }
@@ -4666,7 +4731,7 @@ switch ($Task) {
     }
 }
 
-$quiet = ($Task -in 'LevelWatch', 'CancelTalk', 'Pause') -or ($Task -eq 'Upkeep' -and $Results.Count -eq 0)
+$quiet = ($Task -in 'LevelWatch', 'CancelTalk', 'Pause', 'ClientPause') -or ($Task -eq 'Upkeep' -and $Results.Count -eq 0)
 if ($quiet) {
     $State | ConvertTo-Json | Set-Content $StateFile -Encoding UTF8
     $bad = @($Results | Where-Object { $_.Status -ne 'OK' -or $_.Detail -like 'WARN*' })
@@ -4937,10 +5002,37 @@ function Open-MyAccount {
 function Show-RepairConnection {
     # hidden on purpose (one click on the version number): repairs Level, never starts a support session
     if (Is-Trial) { [void](Show-Dialog "$(Brand)" "Version $(C 'Version' '')"); return }
-    $r = Show-Dialog 'Repair connection' "This repairs the background connection $(Company) uses to look after this computer. It does not start a support session." @('Repair', 'Cancel')
-    if ($r -ne 'Repair') { return }
-    if (Start-SysTask 'SWAT PC Bliss Repair Connection') { Show-Toast 'Repairing the connection - this takes a minute or two.' 'info' }
-    else { [void](Show-Dialog "Couldn't start the repair" "Please call $(Company) at $(Phone).") }
+    # 3.11.9: pause / play button (only when $(Company) asks: e.g. Bliss is in the way and the internet is down)
+    $pauseLbl = "$([char]0x23F8) Pause Bliss"; $playLbl = "$([char]0x25B6) Turn Bliss back on"
+    $pz = $null; try { $pz = Get-Content (Join-Path $env:ProgramData 'SWATPC\pause.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch { }
+    $paused = $false; $byClient = $false; $untilTxt = ''
+    if ($pz -and [string]$pz.Scope -eq 'all') {
+        $paused = $true; $byClient = ([string]$pz.Source -eq 'client')
+        if ($pz.Until) { try { $u = [datetime][string]$pz.Until; if ((Get-Date) -gt $u) { $paused = $false } else { $untilTxt = $u.ToString('h:mm tt dddd') } } catch { } }
+    }
+    $msg = "This repairs the background connection $(Company) uses to look after this computer. It does not start a support session."
+    $btns = @('Repair')
+    if (-not $paused) {
+        $msg += "`n`nPause Bliss: only if $(Company) asks you to. It turns off $(Brand)'s website and program blocks for up to $(C 'ClientPauseHours' '24') hours, then turns them back on by itself. Windows' own antivirus stays on."
+        $btns += $pauseLbl
+    } elseif ($byClient) {
+        $msg += "`n`n$(Brand) is PAUSED$(if ($untilTxt) { " until $untilTxt" }). Press $playLbl to turn it back on now."
+        $btns += $playLbl
+    } else {
+        $msg += "`n`n$(Company) has paused $(Brand) on this computer for now. They will turn it back on."
+    }
+    $btns += 'Cancel'
+    $r = Show-Dialog 'Repair connection' $msg $btns
+    if ($r -eq 'Repair') {
+        if (Start-SysTask 'SWAT PC Bliss Repair Connection') { Show-Toast 'Repairing the connection - this takes a minute or two.' 'info' }
+        else { [void](Show-Dialog "Couldn't start the repair" "Please call $(Company) at $(Phone).") }
+    } elseif ($r -eq $pauseLbl) {
+        if (Start-SysTask 'SWAT PC Bliss Pause') { Show-Toast "$(Brand) paused. It turns itself back on in $(C 'ClientPauseHours' '24') hours." 'warn' }
+        else { [void](Show-Dialog "Couldn't pause" "Please call $(Company) at $(Phone).") }
+    } elseif ($r -eq $playLbl) {
+        if (Start-SysTask 'SWAT PC Bliss Play') { Show-Toast "Turning $(Brand) back on - this takes a minute." 'info' }
+        else { [void](Show-Dialog "Couldn't turn it back on" "Please call $(Company) at $(Phone).") }
+    }
 }
 function Test-RemovalRequested { Test-Path (Join-Path $env:ProgramData 'SWATPC\removal-request.json') }
 function Show-RemoveFlow {
@@ -7590,6 +7682,7 @@ $CfgLines = @(
     "ControlUrl=$ControlUrl"
     "ReachLightMin=$ReachLightMin"
     "ReachHeavyMin=$ReachHeavyMin"
+    "ClientPauseHours=$ClientPauseHours"
     "FullOnboarding=$(if ($FullOnboarding) { 1 } else { 0 })"
     "PayLinkProtect=$PayLinkProtect"
     "PayLinkPlus=$PayLinkPlus"
@@ -7717,7 +7810,7 @@ try {
         Register-ScheduledTask -TaskName $tn -Action $xAct -Settings $xSet -Principal $pri -Force | Out-Null
     }
     # Tray buttons (3.10.0): Repair connection, Remove Bliss / End trial, Talk to us - SYSTEM runs them, users may only start them
-    $clientTasks = [ordered]@{ 'SWAT PC Bliss Repair Connection' = 'RepairLevel'; 'SWAT PC Bliss Remove' = 'RemoveRequest'; 'SWAT PC Bliss Talk To Us' = 'CancelTalk' }
+    $clientTasks = [ordered]@{ 'SWAT PC Bliss Repair Connection' = 'RepairLevel'; 'SWAT PC Bliss Remove' = 'RemoveRequest'; 'SWAT PC Bliss Talk To Us' = 'CancelTalk'; 'SWAT PC Bliss Pause' = 'ClientPause'; 'SWAT PC Bliss Play' = 'ClientResume' }
     foreach ($tn in $clientTasks.Keys) {
         $xAct = New-ScheduledTaskAction -Execute "$env:windir\System32\WindowsPowerShell\v1.0\powershell.exe" `
                   -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$Engine`" -Task $($clientTasks[$tn])"
